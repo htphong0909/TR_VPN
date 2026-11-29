@@ -121,7 +121,9 @@ class TestUpdaterApply(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.app_dir, ".update_backup", "20261128_000000")))
         self.assertTrue(os.path.isdir(os.path.join(self.app_dir, ".update_backup", "20261129_210000")))
 
-        state = self._read_json(self.app_dir, "update_state.json")
+        state_bytes = self._read_bytes(self.app_dir, "update_state.json")
+        self.assertFalse(state_bytes.startswith(b"\xef\xbb\xbf"))
+        state = json.loads(state_bytes.decode("utf-8"))
         self.assertEqual(state["installed_commit"], "commit_v2")
         self.assertEqual(state["etag"], '"etag-2"')
         self.assertEqual(state["last_check_status"], "updated")
@@ -187,7 +189,9 @@ class TestUpdaterApply(unittest.TestCase):
         self.assertEqual(self._read_bytes(self.app_dir, "obsolete.py"), b"still_needed_on_rollback\n")
         self.assertFalse(os.path.exists(os.path.join(self.app_dir, "brand_new.py")))
 
-        state = self._read_json(self.app_dir, "update_state.json")
+        state_bytes = self._read_bytes(self.app_dir, "update_state.json")
+        self.assertFalse(state_bytes.startswith(b"\xef\xbb\xbf"))
+        state = json.loads(state_bytes.decode("utf-8"))
         self.assertEqual(state["installed_commit"], "commit_v1")
         self.assertEqual(state["etag"], '"etag-1"')
         self.assertEqual(state["requirements_sha256"], "req-keep")
@@ -232,9 +236,22 @@ class TestUpdaterApply(unittest.TestCase):
         )
         self.assertEqual([c["path"] for c in plan["copy_files"]], ["main_app.py"])
         self.assertEqual(plan["delete_files"], ["stale.py"])
-        self.assertEqual(plan["relaunch_exe"], "runtime/pythonw.exe")
+        self.assertEqual(
+            plan["relaunch_exe"],
+            os.path.join(os.path.abspath(self.app_dir), "runtime", "pythonw.exe"),
+        )
         self.assertEqual(plan["relaunch_args"], ["main_app.py"])
         self.assertEqual(plan["parent_pid"], 1234)
+
+        bare_plan = build_swap_plan(
+            self.app_dir,
+            staged,
+            old_manifest,
+            relaunch_cmd=["pythonw.exe", "main_app.py"],
+            parent_pid=0,
+            backup_tag="tag_bare",
+        )
+        self.assertEqual(bare_plan["relaunch_exe"], "pythonw.exe")
 
         for bad_path in ("../evil.py", "a/../../evil.py", "/etc/passwd", "\\\\srv\\share\\x", "C:/evil.py", "C:rel.py", ".", ""):
             bad_staged = StagedUpdate(
@@ -409,6 +426,73 @@ class TestUpdaterApply(unittest.TestCase):
             time.sleep(0.05)
         self.assertTrue(os.path.isfile(marker_path), msg="Relaunched command did not run")
         self.assertEqual(self._read_bytes(self.app_dir, "relaunch_marker.txt"), b"arg with spaces")
+
+    def test_powershell_swap_preserves_updated_files_and_state_when_relaunch_fails(self):
+        self._write(self.app_dir, "main_app.py", b"old_v1\n")
+        self._write(self.app_dir, "obsolete.py", b"remove_me\n")
+        self._write(self.app_dir, ".update_backup/zzz_older_backup/old.txt", b"older")
+        self._write(
+            self.app_dir,
+            "update_state.json",
+            json.dumps({
+                "installed_commit": "commit_v1",
+                "etag": '"etag-1"',
+                "requirements_sha256": "req-keep",
+            }).encode("utf-8"),
+        )
+
+        new_app = self._write(self.extracted_dir, "main_app.py", b"new_v2\n")
+        staged = StagedUpdate(
+            commit_sha="commit_v2",
+            etag='"etag-2"',
+            staging_dir=self.staging_dir,
+            extracted_dir=self.extracted_dir,
+            copy_files=[{"path": "main_app.py", **new_app}],
+            new_manifest=None,
+        )
+        old_manifest = {"files": {"main_app.py": {}, "obsolete.py": {}}}
+        plan = build_swap_plan(
+            self.app_dir,
+            staged,
+            old_manifest,
+            relaunch_cmd=["missing_dir/nonexistent_app.exe"],
+            parent_pid=0,
+            backup_tag="aaa_manual_tag",
+        )
+
+        helper_dir = os.path.join(self.root, "helper_relaunch_fail")
+        os.makedirs(helper_dir, exist_ok=True)
+        plan_path = os.path.join(helper_dir, "swap_plan.json")
+        ps1_path = os.path.join(helper_dir, "apply_update.ps1")
+        with open(plan_path, "w", encoding="utf-8") as f:
+            json.dump(plan, f, indent=2)
+        with open(ps1_path, "w", encoding="utf-8") as f:
+            f.write(render_apply_script())
+
+        proc = subprocess.run(
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ps1_path, "-PlanPath", plan_path],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertNotEqual(proc.returncode, 0)
+        # Verified files must NOT be rolled back when only relaunch fails
+        self.assertEqual(self._read_bytes(self.app_dir, "main_app.py"), b"new_v2\n")
+        self.assertFalse(os.path.exists(os.path.join(self.app_dir, "obsolete.py")))
+        self.assertFalse(os.path.exists(self.staging_dir))
+        # Non-timestamp backup_tag must be preserved while older backup is pruned
+        self.assertTrue(os.path.isdir(os.path.join(self.app_dir, ".update_backup", "aaa_manual_tag")))
+        self.assertFalse(os.path.exists(os.path.join(self.app_dir, ".update_backup", "zzz_older_backup")))
+
+        state_bytes = self._read_bytes(self.app_dir, "update_state.json")
+        self.assertFalse(state_bytes.startswith(b"\xef\xbb\xbf"))
+        state = json.loads(state_bytes.decode("utf-8"))
+        self.assertEqual(state["installed_commit"], "commit_v2")
+        self.assertEqual(state["etag"], '"etag-2"')
+        self.assertEqual(state["requirements_sha256"], "req-keep")
+        self.assertTrue(state["pending_post_update"])
+        self.assertTrue(bool(state["last_error"]))
+        self.assertEqual(state["failed_commit_cooldown"], {"commit": None, "until": 0})
 
 
 if __name__ == "__main__":

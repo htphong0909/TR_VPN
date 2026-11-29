@@ -91,6 +91,16 @@ def build_swap_plan(
     backup_root = os.path.join(app_dir, ".update_backup")
     backup_dir = os.path.join(backup_root, tag)
 
+    relaunch_exe: Optional[str] = None
+    relaunch_args: list[str] = []
+    if relaunch_cmd:
+        exe = relaunch_cmd[0]
+        if not os.path.isabs(exe) and ("/" in exe or "\\" in exe):
+            exe = os.path.abspath(os.path.join(app_dir, exe))
+        relaunch_exe = exe
+        if len(relaunch_cmd) > 1:
+            relaunch_args = list(relaunch_cmd[1:])
+
     return {
         "parent_pid": int(os.getpid() if parent_pid is None else parent_pid),
         "app_dir": app_dir,
@@ -103,8 +113,8 @@ def build_swap_plan(
         "etag": staged.etag,
         "copy_files": copy_files,
         "delete_files": delete_files,
-        "relaunch_exe": relaunch_cmd[0] if relaunch_cmd else None,
-        "relaunch_args": relaunch_cmd[1:] if relaunch_cmd and len(relaunch_cmd) > 1 else [],
+        "relaunch_exe": relaunch_exe,
+        "relaunch_args": relaunch_args,
         "cooldown_seconds": 3600,
     }
 
@@ -203,6 +213,19 @@ $statePath = [string]$plan.state_path
 $backedUp = New-Object System.Collections.Generic.List[string]
 $createdNew = New-Object System.Collections.Generic.List[string]
 
+$prevInstalledCommit = $null
+$prevEtag = $null
+$prevRequirementsSha256 = $null
+if ($statePath -and (Test-Path -LiteralPath $statePath)) {
+    try {
+        $prev = Read-JsonFile $statePath
+        if ($prev.PSObject.Properties.Name -contains 'installed_commit') { $prevInstalledCommit = $prev.installed_commit }
+        if ($prev.PSObject.Properties.Name -contains 'etag') { $prevEtag = $prev.etag }
+        if ($prev.PSObject.Properties.Name -contains 'requirements_sha256') { $prevRequirementsSha256 = $prev.requirements_sha256 }
+    } catch {}
+}
+
+$stateObj = $null
 try {
     $validatedCopyItems = New-Object System.Collections.Generic.List[object]
     if ($null -ne $plan.copy_files) {
@@ -284,51 +307,12 @@ try {
         etag = $plan.etag
         last_checked_at = [double]([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
         last_check_status = "updated"
-        requirements_sha256 = $null
+        requirements_sha256 = $prevRequirementsSha256
         pending_post_update = $true
         last_error = $null
         failed_commit_cooldown = @{ commit = $null; until = 0.0 }
     }
-    if (Test-Path -LiteralPath $statePath) {
-        try {
-            $oldState = Read-JsonFile $statePath
-            if ($oldState.PSObject.Properties.Name -contains 'requirements_sha256') {
-                $stateObj.requirements_sha256 = $oldState.requirements_sha256
-            }
-        } catch {}
-    }
     Write-JsonFile $statePath $stateObj
-
-    if ($plan.staging_dir -and (Test-Path -LiteralPath ([string]$plan.staging_dir))) {
-        Remove-Item -LiteralPath ([string]$plan.staging_dir) -Recurse -Force -ErrorAction SilentlyContinue
-    }
-    if ($plan.backup_root -and (Test-Path -LiteralPath ([string]$plan.backup_root))) {
-        $oldBackups = Get-ChildItem -LiteralPath ([string]$plan.backup_root) -Directory | Sort-Object Name -Descending | Select-Object -Skip 1
-        foreach ($ob in $oldBackups) {
-            if ($ob -and $ob.FullName) {
-                Remove-Item -LiteralPath $ob.FullName -Recurse -Force -ErrorAction SilentlyContinue
-            }
-        }
-    }
-
-    if ($plan.relaunch_exe) {
-        $argList = @()
-        if ($plan.relaunch_args) {
-            foreach ($a in @($plan.relaunch_args)) {
-                $s = [string]$a
-                if ($s -match '[\s"]') {
-                    $s = '"' + $s.Replace('"', '\"') + '"'
-                }
-                $argList += $s
-            }
-        }
-        if ($argList.Count -gt 0) {
-            Start-Process -FilePath ([string]$plan.relaunch_exe) -ArgumentList $argList -WorkingDirectory $appDir
-        } else {
-            Start-Process -FilePath ([string]$plan.relaunch_exe) -WorkingDirectory $appDir
-        }
-    }
-    exit 0
 }
 catch {
     $errMsg = $_.Exception.Message
@@ -350,11 +334,11 @@ catch {
     $cooldownSec = 3600
     if ($plan.cooldown_seconds) { $cooldownSec = [int]$plan.cooldown_seconds }
     $failState = @{
-        installed_commit = $null
-        etag = $null
+        installed_commit = $prevInstalledCommit
+        etag = $prevEtag
         last_checked_at = [double]([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
         last_check_status = "error"
-        requirements_sha256 = $null
+        requirements_sha256 = $prevRequirementsSha256
         pending_post_update = $false
         last_error = "Rollback sau loi cap nhat: $errMsg"
         failed_commit_cooldown = @{
@@ -362,18 +346,54 @@ catch {
             until = [double]([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + $cooldownSec)
         }
     }
-    if (Test-Path -LiteralPath $statePath) {
-        try {
-            $prev = Read-JsonFile $statePath
-            if ($prev.installed_commit) { $failState.installed_commit = $prev.installed_commit }
-            if ($prev.etag) { $failState.etag = $prev.etag }
-            if ($prev.requirements_sha256) { $failState.requirements_sha256 = $prev.requirements_sha256 }
-        } catch {}
-    }
     Write-JsonFile $statePath $failState
     [Console]::Error.WriteLine($errMsg)
     exit 1
 }
+
+if ($plan.staging_dir -and (Test-Path -LiteralPath ([string]$plan.staging_dir))) {
+    Remove-Item -LiteralPath ([string]$plan.staging_dir) -Recurse -Force -ErrorAction SilentlyContinue
+}
+if ($plan.backup_root -and (Test-Path -LiteralPath ([string]$plan.backup_root))) {
+    $backupDirNorm = [System.IO.Path]::GetFullPath($backupDir).TrimEnd('\', '/')
+    $oldBackups = Get-ChildItem -LiteralPath ([string]$plan.backup_root) -Directory |
+        Where-Object { [System.IO.Path]::GetFullPath($_.FullName).TrimEnd('\', '/') -ine $backupDirNorm } |
+        Sort-Object Name -Descending
+    foreach ($ob in $oldBackups) {
+        if ($ob -and $ob.FullName) {
+            Remove-Item -LiteralPath $ob.FullName -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
+if ($plan.relaunch_exe) {
+    try {
+        $argList = @()
+        if ($plan.relaunch_args) {
+            foreach ($a in @($plan.relaunch_args)) {
+                $s = [string]$a
+                if ($s -match '[\s"]') {
+                    $s = '"' + $s.Replace('"', '\"') + '"'
+                }
+                $argList += $s
+            }
+        }
+        if ($argList.Count -gt 0) {
+            Start-Process -FilePath ([string]$plan.relaunch_exe) -ArgumentList $argList -WorkingDirectory $appDir
+        } else {
+            Start-Process -FilePath ([string]$plan.relaunch_exe) -WorkingDirectory $appDir
+        }
+    }
+    catch {
+        $relaunchErr = $_.Exception.Message
+        $stateObj.last_checked_at = [double]([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
+        $stateObj.last_error = "Khong khoi dong lai duoc ung dung sau cap nhat: $relaunchErr"
+        Write-JsonFile $statePath $stateObj
+        [Console]::Error.WriteLine($relaunchErr)
+        exit 1
+    }
+}
+exit 0
 """
     )
 
