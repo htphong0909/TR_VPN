@@ -5,7 +5,7 @@ import sys
 import tempfile
 import unittest
 import zlib
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -120,7 +120,8 @@ class TestUpdaterIntegrity(unittest.TestCase):
         rep1 = verify_manifest_integrity(self.base_dir, manifest, repair_3proxy=True)
         self.assertTrue(rep1.ok)
         self.assertIn("bin_ovpn/3proxy.exe", rep1.recovered_files)
-        self.assertEqual(open(exe_path, "rb").read(), real_exe)
+        with open(exe_path, "rb") as f:
+            self.assertEqual(f.read(), real_exe)
 
         # Corrupt 3proxy.pkg as well -> cannot self-recover locally
         with open(os.path.join(self.base_dir, "bin_ovpn", "3proxy.pkg"), "wb") as f:
@@ -155,6 +156,58 @@ class TestUpdaterIntegrity(unittest.TestCase):
         rep_bad = verify_runtime_health(self.base_dir, state, repair_pip=True, runner=MagicMock(), finder=lambda _: object())
         self.assertFalse(rep_bad.ok)
         self.assertIn("runtime/pythonw.exe", rep_bad.missing_runtime_files)
+
+    def test_verify_runtime_health_fresh_none_state_records_sha_without_pip(self):
+        for rel in ("runtime/python.exe", "runtime/pythonw.exe", "runtime/python312.dll", "runtime/python312._pth"):
+            self._write_file(rel, b"dummy")
+        req_meta = self._write_file("requirements.txt", b"fastapi>=0.115.0\n")
+
+        state = {"requirements_sha256": None}
+        runner = MagicMock()
+        rep = verify_runtime_health(
+            self.base_dir,
+            state,
+            repair_pip=True,
+            runner=runner,
+            finder=lambda _: object(),
+        )
+        self.assertTrue(rep.ok)
+        self.assertFalse(rep.pip_repaired)
+        self.assertEqual(state["requirements_sha256"], req_meta["sha256"])
+        runner.assert_not_called()
+
+    def test_verify_runtime_health_invalidates_import_caches_before_post_pip_recheck(self):
+        for rel in ("runtime/python.exe", "runtime/pythonw.exe", "runtime/python312.dll", "runtime/python312._pth"):
+            self._write_file(rel, b"dummy")
+        req_meta = self._write_file("requirements.txt", b"fastapi>=0.115.0\n")
+
+        state = {"requirements_sha256": req_meta["sha256"]}
+        httpx_calls = 0
+
+        with patch("importlib.invalidate_caches") as mock_invalidate:
+            def fake_finder(mod: str):
+                nonlocal httpx_calls
+                if mod == "httpx":
+                    httpx_calls += 1
+                    if httpx_calls == 1:
+                        return None
+                    self.assertEqual(mock_invalidate.call_count, 1)
+                return object()
+
+            runner = MagicMock(return_value=MagicMock(returncode=0, stderr=""))
+            rep = verify_runtime_health(
+                self.base_dir,
+                state,
+                repair_pip=True,
+                runner=runner,
+                finder=fake_finder,
+            )
+
+        self.assertTrue(rep.ok)
+        self.assertTrue(rep.pip_repaired)
+        self.assertEqual(httpx_calls, 2)
+        runner.assert_called_once()
+        mock_invalidate.assert_called_once()
 
 
 if __name__ == "__main__":

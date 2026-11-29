@@ -1,4 +1,5 @@
 import hashlib
+import importlib
 import importlib.util
 import os
 import subprocess
@@ -160,6 +161,14 @@ def verify_manifest_integrity(
     )
 
 
+def _is_module_available(finder: Callable[[str], Any], mod: str) -> bool:
+    """Return True if finder locates mod without raising."""
+    try:
+        return finder(mod) is not None
+    except Exception:
+        return False
+
+
 def verify_runtime_health(
     base_dir: str,
     state: dict[str, Any],
@@ -180,17 +189,12 @@ def verify_runtime_health(
             error="Thiếu tệp cốt lõi của runtime Python portable.",
         )
 
-    missing_pkgs: list[str] = []
-    for mod in REQUIRED_IMPORT_MODULES:
-        try:
-            if finder(mod) is None:
-                missing_pkgs.append(mod)
-        except Exception:
-            missing_pkgs.append(mod)
+    missing_pkgs = [mod for mod in REQUIRED_IMPORT_MODULES if not _is_module_available(finder, mod)]
 
     req_path = os.path.join(base_dir, "requirements.txt")
     req_sha = compute_sha256(req_path) if os.path.isfile(req_path) else None
-    req_changed = bool(req_sha and state.get("requirements_sha256") != req_sha)
+    recorded_sha = state.get("requirements_sha256")
+    req_changed = bool(req_sha and recorded_sha is not None and recorded_sha != req_sha)
 
     if (missing_pkgs or req_changed) and repair_pip and os.path.isfile(req_path):
         py_exe = os.path.join(base_dir, "runtime", "python.exe")
@@ -204,7 +208,8 @@ def verify_runtime_health(
                 timeout=120,
             )
             if getattr(proc, "returncode", 1) == 0:
-                missing_after = [m for m in REQUIRED_IMPORT_MODULES if finder(m) is None]
+                importlib.invalidate_caches()
+                missing_after = [m for m in REQUIRED_IMPORT_MODULES if not _is_module_available(finder, m)]
                 if not missing_after:
                     if req_sha:
                         state["requirements_sha256"] = req_sha
@@ -234,5 +239,8 @@ def verify_runtime_health(
             missing_packages=missing_pkgs,
             error=f"Thiếu thư viện Python: {', '.join(missing_pkgs)}",
         )
+
+    if req_sha and recorded_sha is None:
+        state["requirements_sha256"] = req_sha
 
     return RuntimeHealthReport(ok=True)
