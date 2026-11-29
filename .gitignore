@@ -1,0 +1,23 @@
+# Portable Python runtime & packages (large; restored via setup_embed_env.py)
+runtime/
+
+# Local user config & updater runtime state
+config.json
+update_state.json
+bin_ovpn/active_connection.ovpn
+
+# Updater staging & backups
+.update_staging/
+.update_backup/
+
+# Python caches
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Local AI/agent tooling & temp files
+.agents/
+AGENTS.md
+GEMINI.md
+.superpowers/
+*.log
