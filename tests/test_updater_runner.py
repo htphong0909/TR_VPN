@@ -328,7 +328,7 @@ class TestUpdaterRunner(unittest.TestCase):
             tree_fetcher=lambda *a, **kw: GitTreeResult(
                 status="ok",
                 commit_sha="commit_1",
-                etag='"e1"',
+                etag='"e2"',
                 blobs=None,
             ),
             zip_stager=lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("not repairable")),
@@ -337,7 +337,92 @@ class TestUpdaterRunner(unittest.TestCase):
         self.assertFalse(res.proceed)
         self.assertTrue(res.should_exit)
         self.assertEqual(res.exit_code, 1)
+        self.assertEqual(load_update_state(self.base_dir)["etag"], '"e1"')
         splash.show_error.assert_called_once()
+
+    def test_cooldown_preserves_etag_and_installed_commit_for_post_cooldown_retry(self):
+        st = load_update_state(self.base_dir)
+        st["installed_commit"] = None
+        st["etag"] = '"e1"'
+        save_update_state(self.base_dir, st)
+
+        seen_etags = []
+
+        def etag_aware_fetcher(repo, branch="main", etag=None):
+            seen_etags.append(etag)
+            if etag == '"e2"':
+                return GitTreeResult(status="not_modified", etag='"e2"')
+            return GitTreeResult(
+                status="ok",
+                commit_sha="commit_2",
+                etag='"e2"',
+                blobs={"main_app.py": {"sha": "abc", "size": 10}},
+            )
+
+        # 1. Failed update to commit_2 enters cooldown; etag and installed_commit must remain untouched
+        res_fail = run_startup_gate(
+            self.base_dir,
+            argv=[],
+            env={},
+            splash=NullSplash(),
+            now_fn=lambda: 1000.0,
+            tree_fetcher=etag_aware_fetcher,
+            zip_stager=lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("zip failed")),
+            runtime_finder=lambda _: object(),
+        )
+        self.assertTrue(res_fail.proceed)
+        self.assertEqual(res_fail.status, "update_error_fallback")
+        st_after_fail = load_update_state(self.base_dir)
+        self.assertEqual(st_after_fail["etag"], '"e1"')
+        self.assertIsNone(st_after_fail["installed_commit"])
+        self.assertEqual(st_after_fail["failed_commit_cooldown"]["commit"], "commit_2")
+
+        # 2. During cooldown: receives commit_2 / etag='"e2"', returns cooldown WITHOUT caching "e2" or "commit_2"
+        res_cd = run_startup_gate(
+            self.base_dir,
+            argv=[],
+            env={},
+            splash=NullSplash(),
+            now_fn=lambda: 1500.0,
+            tree_fetcher=etag_aware_fetcher,
+            runtime_finder=lambda _: object(),
+        )
+        self.assertTrue(res_cd.proceed)
+        self.assertEqual(res_cd.status, "cooldown")
+        st_during_cd = load_update_state(self.base_dir)
+        self.assertEqual(st_during_cd["etag"], '"e1"')
+        self.assertIsNone(st_during_cd["installed_commit"])
+        self.assertEqual(st_during_cd["last_check_status"], "cooldown")
+
+        # 3. After cooldown expires: sends If-None-Match '"e1"' (not '"e2"') and retries commit_2
+        staged = StagedUpdate(
+            commit_sha="commit_2",
+            etag='"e2"',
+            staging_dir=os.path.join(self.base_dir, ".update_staging", "commit_2"),
+            extracted_dir=os.path.join(self.base_dir, ".update_staging", "commit_2", "extracted"),
+            copy_files=[{"path": "main_app.py", "size": 10, "sha256": "0" * 64}],
+            new_manifest=None,
+        )
+        launcher = MagicMock()
+        exited = []
+        res_retry = run_startup_gate(
+            self.base_dir,
+            argv=[],
+            env={},
+            splash=NullSplash(),
+            now_fn=lambda: 5000.0,
+            tree_fetcher=etag_aware_fetcher,
+            zip_stager=lambda *a, **kw: staged,
+            helper_launcher=launcher,
+            exit_fn=lambda code: exited.append(code),
+            runtime_finder=lambda _: object(),
+        )
+        self.assertEqual(seen_etags, ['"e1"', '"e1"', '"e1"'])
+        launcher.assert_called_once()
+        self.assertEqual(exited, [0])
+        self.assertTrue(res_retry.should_exit)
+        self.assertEqual(res_retry.status, "applying")
+        self.assertEqual(res_retry.staged_commit, "commit_2")
 
     def test_splash_classes_and_main_app_import_order(self):
         self.assertTrue(issubclass(WinFormsSplash, NullSplash))

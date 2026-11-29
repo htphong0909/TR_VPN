@@ -152,16 +152,17 @@ def run_startup_gate(
     needs_sync, reason = evaluate_sync_needed(base_dir, manifest, state, rep, tree, now=now_fn())
     if not needs_sync:
         state["last_checked_at"] = now_fn()
-        if tree.etag:
-            state["etag"] = tree.etag
         if not local_ok:
             state["last_check_status"] = "error"
             state["last_error"] = rt.error or "Runtime error"
             save_update_state(base_dir, state)
             return _block_corrupt(ui, rep, "Auto Korea VPN - Loi moi truong", "corrupt", rt.error)
         state["last_check_status"] = "cooldown" if reason == "cooldown" else "up_to_date"
-        if not state.get("installed_commit") and tree.commit_sha:
-            state["installed_commit"] = tree.commit_sha
+        if reason != "cooldown":
+            if tree.etag:
+                state["etag"] = tree.etag
+            if not state.get("installed_commit") and tree.commit_sha:
+                state["installed_commit"] = tree.commit_sha
         save_update_state(base_dir, state)
         ui.close()
         return StartupResult(proceed=True, status=state["last_check_status"], report=rep)
