@@ -199,7 +199,7 @@
     },
     "main_app.py": {
       "size": 4068,
-      "sha256": "c8e237989f29ac4fc5e828f18abde76a75bb2c55da106ed80fde0ae15da8a98d"
+      "sha256": "57bc12915da1f185017aee86b318b28d990cd9913790063e596d0e7d90b9ea26"
     },
     "requirements.txt": {
       "size": 126,
@@ -226,8 +226,8 @@
       "sha256": "05dc5401215d7ef03bc7ee67ffed48854da23975ab5ebe53ee327f62c9e4c76f"
     },
     "tests/test_connection_controller.py": {
-      "size": 30386,
-      "sha256": "074ef3405d7ad67d2024a5b6478c0d4efc6a2c0b8af4e25c77081b7f88fc2013"
+      "size": 31458,
+      "sha256": "d0f70d33cdb97e16903a6e50128ae3cb1059f36a632db3426e2f5eb1f08d01ef"
     },
     "tests/test_launcher.py": {
       "size": 981,
@@ -290,8 +290,8 @@
       "sha256": "f78ad1eb34f6d2091648de3b0eac7b94ca8026a88968064d48af5e9e28ea1d23"
     },
     "tests/test_web_backend_api.py": {
-      "size": 4697,
-      "sha256": "3e872abd97772392ee0281a310197f21da796d546a04ed5cd947db7021fcf8dd"
+      "size": 9071,
+      "sha256": "e6be3b7a05783607cb0f549bd2d91503d1d7d7cc6ba1d6074a50d2516b2fe739"
     },
     "tools/__init__.py": {
       "size": 36,
@@ -310,8 +310,8 @@
       "sha256": "fb5d5f6f10d3a7fa08aaf309e8d1d07d107a535cadc76a352409578ed42b947c"
     },
     "web/backend/api.py": {
-      "size": 5834,
-      "sha256": "5fb11f3a364c95b695ae6b46904acab639573cde8eca59b4ff130bb82c8949d3"
+      "size": 6319,
+      "sha256": "b62b285a678ba1461ce35a1c343151e1a0ec66823ee50ba90e4d9da2ba4264a2"
     },
     "web/backend/controller.py": {
       "size": 21670,

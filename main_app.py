@@ -62,6 +62,12 @@ def main():
     if gate_res.should_exit:
         sys.exit(gate_res.exit_code)
 
+    # 3. Kiểm tra Single Instance
+    if not check_single_instance():
+        sys.exit(0)
+
+    atexit.register(emergency_cleanup)
+
     import requests
     import webview
     from core.common import add_defender_exclusion
@@ -70,18 +76,12 @@ def main():
     from web.backend.api import controller
     from web.backend.server import start_server_in_thread
 
-    atexit.register(emergency_cleanup)
-
     # Tự động đăng ký ngoại lệ Windows Defender và khôi phục 3proxy nếu thiếu
     try:
         add_defender_exclusion()
         ensure_3proxy_ready()
     except Exception:
         pass
-
-    # 3. Kiểm tra Single Instance
-    if not check_single_instance():
-        sys.exit(0)
 
     # 4. Đăng ký App ID cho Taskbar Windows
     try:

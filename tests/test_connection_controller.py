@@ -367,6 +367,27 @@ class TestConnectionController(unittest.TestCase):
         mock_stop_wd.assert_called_once()
         mock_exit.assert_called_once_with(0)
 
+    def test_main_app_duplicate_instance_does_not_register_emergency_cleanup(self):
+        import main_app
+        from core.updater.runner import StartupResult
+
+        with patch("main_app.ctypes.windll.shell32.IsUserAnAdmin", return_value=1), \
+             patch("main_app.WinFormsSplash"), \
+             patch("main_app.run_startup_gate", return_value=StartupResult(proceed=True)), \
+             patch("main_app.check_single_instance", return_value=False), \
+             patch("main_app.atexit.register") as mock_atexit_register, \
+             patch("main_app.emergency_cleanup") as mock_cleanup, \
+             patch("core.common.add_defender_exclusion") as mock_defender, \
+             patch("core.routing.proxy.ensure_3proxy_ready") as mock_3proxy:
+            with self.assertRaises(SystemExit) as ctx:
+                main_app.main()
+
+        self.assertEqual(ctx.exception.code, 0)
+        mock_atexit_register.assert_not_called()
+        mock_cleanup.assert_not_called()
+        mock_defender.assert_not_called()
+        mock_3proxy.assert_not_called()
+
     def test_user_disconnect_and_new_connect_during_watchdog_reload_does_not_hijack(self):
         ctrl = ConnectionController()
         with ctrl._lock:

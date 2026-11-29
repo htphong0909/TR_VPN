@@ -7,7 +7,13 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from core.updater.runner import run_startup_gate, trigger_staged_swap
-from core.updater.state import DEFAULT_VERSION, load_manifest, load_update_state
+from core.updater.state import (
+    DEFAULT_VERSION,
+    load_manifest,
+    load_update_state,
+    save_update_state,
+    set_failed_cooldown,
+)
 from core.vpn.blacklist import load_config, remove_from_blacklist
 from web.backend.controller import AppState, ConnectionController, select_auto_connect_hosts
 
@@ -164,12 +170,21 @@ def check_for_updates(background_tasks: BackgroundTasks):
     if res.status == "update_staged" and res.staged_update is not None:
         def _delayed_swap():
             time.sleep(0.35)
-            trigger_staged_swap(
-                BASE_DIR,
-                res.staged_update,
-                manifest,
-                on_before_swap=lambda: controller.cancel_or_disconnect(async_mode=False),
-            )
+            try:
+                trigger_staged_swap(
+                    BASE_DIR,
+                    res.staged_update,
+                    manifest,
+                    on_before_swap=lambda: controller.cancel_or_disconnect(async_mode=False),
+                )
+            except Exception as e:
+                controller.push_log(f"❌ Lỗi áp dụng cập nhật: {e}")
+                try:
+                    state = load_update_state(BASE_DIR)
+                    set_failed_cooldown(state, res.staged_commit, str(e))
+                    save_update_state(BASE_DIR, state)
+                except Exception:
+                    pass
         background_tasks.add_task(_delayed_swap)
         return {"status": "updating", "staged_commit": res.staged_commit}
     return {"status": res.status, "staged_commit": res.staged_commit}
