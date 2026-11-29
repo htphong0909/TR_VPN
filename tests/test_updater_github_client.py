@@ -91,6 +91,22 @@ class TestUpdaterGitHubClient(unittest.TestCase):
         with self.assertRaises(GitHubUnavailableError):
             fetch_remote_tree("htphong0909/TR_VPN", opener=opener_fail)
 
+    def test_fetch_remote_tree_rejects_malformed_tree_entries(self):
+        bad_payloads = [
+            {"sha": "commit123", "truncated": False, "tree": [{"path": "main_app.py", "type": "blob", "sha": "abc", "size": None}]},
+            {"sha": "commit123", "truncated": False, "tree": ["not-a-dict"]},
+            {"sha": "commit123", "truncated": False, "tree": [{"path": "main_app.py", "type": "blob", "sha": "abc", "size": -1}]},
+            {"sha": "commit123", "truncated": False, "tree": [{"path": "../evil.py", "type": "blob", "sha": "abc", "size": 5}]},
+            {"sha": "../evil_commit", "truncated": False, "tree": []},
+        ]
+        for body in bad_payloads:
+            raw = json.dumps(body).encode("utf-8")
+            with self.assertRaises(GitHubUnavailableError):
+                fetch_remote_tree(
+                    "htphong0909/TR_VPN",
+                    opener=lambda req, timeout=0, raw=raw: _FakeResp(raw),
+                )
+
     def test_evaluate_sync_needed_respects_local_corruption_cooldown_and_blob_diff(self):
         data = b"print('v1')\n"
         with open(os.path.join(self.base_dir, "main_app.py"), "wb") as f:
@@ -109,6 +125,23 @@ class TestUpdaterGitHubClient(unittest.TestCase):
         self.assertFalse(evaluate_sync_needed(self.base_dir, manifest, cooled_state, IntegrityReport(ok=True), tree_v2, now=1000.0)[0])
         # Local integrity broken overrides cooldown for self-repair
         self.assertTrue(evaluate_sync_needed(self.base_dir, manifest, cooled_state, IntegrityReport(ok=False, missing_files=["main_app.py"]), tree_v2, now=1000.0)[0])
+
+    def test_evaluate_sync_needed_detects_missing_and_mismatched_blobs_on_same_commit(self):
+        data = b"print('v1')\n"
+        blob = _git_blob_sha1(data)
+        tree = GitTreeResult(status="ok", commit_sha="sha_v1", etag='"e1"', blobs={"main_app.py": {"sha": blob, "size": len(data)}})
+        state = {"installed_commit": "sha_v1", "failed_commit_cooldown": {"commit": None, "until": 0.0}}
+        manifest_null_files = {"files": None}
+
+        needed, reason = evaluate_sync_needed(self.base_dir, manifest_null_files, state, IntegrityReport(ok=True), tree)
+        self.assertTrue(needed)
+        self.assertEqual(reason, "missing_blob:main_app.py")
+
+        with open(os.path.join(self.base_dir, "main_app.py"), "wb") as f:
+            f.write(b"print('vx')\n")
+        needed2, reason2 = evaluate_sync_needed(self.base_dir, manifest_null_files, state, IntegrityReport(ok=True), tree)
+        self.assertTrue(needed2)
+        self.assertEqual(reason2, "blob_mismatch:main_app.py")
 
     def test_download_and_verify_zip_accepts_valid_and_rejects_corruption_or_zip_slip(self):
         app_bytes = b"print('v2')\n"
@@ -166,6 +199,165 @@ class TestUpdaterGitHubClient(unittest.TestCase):
                 opener=lambda req, timeout=0: _FakeResp(slip_zip), max_retries=1,
             )
         self.assertFalse(os.path.exists(os.path.join(staging_root, "sha_slip")))
+
+    def test_download_rejects_layer4_manifest_mismatch_and_non_dict_manifest(self):
+        app_bytes = b"print('v2')\n"
+        staging_root = os.path.join(self.base_dir, ".update_staging")
+
+        bad_manifest = json.dumps({
+            "schema_version": 1,
+            "files": {"main_app.py": {"size": len(app_bytes), "sha256": "0" * 64}},
+        }).encode("utf-8")
+        files_mismatch = {"main_app.py": app_bytes, "update_manifest.json": bad_manifest}
+        tree_mismatch = GitTreeResult(
+            status="ok",
+            commit_sha="sha_l4_bad",
+            etag='"e4"',
+            blobs={rel: {"sha": _git_blob_sha1(val), "size": len(val)} for rel, val in files_mismatch.items()},
+        )
+        zip_mismatch = _make_github_zip("TR_VPN-sha_l4_bad", files_mismatch)
+        with self.assertRaises(StagingVerificationError):
+            download_and_verify_zip_to_staging(
+                "htphong0909/TR_VPN", "sha_l4_bad", tree_mismatch, staging_root,
+                opener=lambda req, timeout=0: _FakeResp(zip_mismatch), max_retries=1,
+            )
+        self.assertFalse(os.path.exists(os.path.join(staging_root, "sha_l4_bad")))
+
+        list_manifest = b"[1, 2]"
+        files_list = {"main_app.py": app_bytes, "update_manifest.json": list_manifest}
+        tree_list = GitTreeResult(
+            status="ok",
+            commit_sha="sha_l4_list",
+            etag='"e5"',
+            blobs={rel: {"sha": _git_blob_sha1(val), "size": len(val)} for rel, val in files_list.items()},
+        )
+        zip_list = _make_github_zip("TR_VPN-sha_l4_list", files_list)
+        with self.assertRaises(StagingVerificationError):
+            download_and_verify_zip_to_staging(
+                "htphong0909/TR_VPN", "sha_l4_list", tree_list, staging_root,
+                opener=lambda req, timeout=0: _FakeResp(zip_list), max_retries=1,
+            )
+        self.assertFalse(os.path.exists(os.path.join(staging_root, "sha_l4_list")))
+
+    def test_download_fails_fast_when_remote_blobs_empty_and_ignores_backslash_dirs(self):
+        staging_root = os.path.join(self.base_dir, ".update_staging")
+        called = {"n": 0}
+        def fail_if_called(req, timeout=0):
+            called["n"] += 1
+            return _FakeResp(b"")
+
+        empty_tree = GitTreeResult(status="ok", commit_sha="sha_empty", etag='"e0"', blobs={})
+        with self.assertRaises(StagingVerificationError):
+            download_and_verify_zip_to_staging(
+                "htphong0909/TR_VPN", "sha_empty", empty_tree, staging_root,
+                opener=fail_if_called, max_retries=1,
+            )
+        self.assertEqual(called["n"], 0)
+
+        # Windows backslash directory entry in ZIP is ignored cleanly
+        app_bytes = b"print('ok')\n"
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("TR_VPN-sha_dir\\sub\\", b"")
+            zf.writestr("TR_VPN-sha_dir/sub/mod.py", app_bytes)
+        tree_dir = GitTreeResult(
+            status="ok",
+            commit_sha="sha_dir",
+            etag='"ed"',
+            blobs={"sub/mod.py": {"sha": _git_blob_sha1(app_bytes), "size": len(app_bytes)}},
+        )
+        staged = download_and_verify_zip_to_staging(
+            "htphong0909/TR_VPN", "sha_dir", tree_dir, staging_root,
+            opener=lambda req, timeout=0: _FakeResp(buf.getvalue()), max_retries=1,
+        )
+        self.assertTrue(os.path.isfile(os.path.join(staged.extracted_dir, "sub", "mod.py")))
+
+    def test_download_rejects_extra_unverified_file_not_in_tree_blobs(self):
+        app_bytes = b"print('v2')\n"
+        tree = GitTreeResult(
+            status="ok",
+            commit_sha="sha_extra",
+            etag='"e6"',
+            blobs={"main_app.py": {"sha": _git_blob_sha1(app_bytes), "size": len(app_bytes)}},
+        )
+        zip_with_extra = _make_github_zip("TR_VPN-sha_extra", {
+            "main_app.py": app_bytes,
+            "extra_evil.py": b"import os\n",
+        })
+        staging_root = os.path.join(self.base_dir, ".update_staging")
+        with self.assertRaises(StagingVerificationError):
+            download_and_verify_zip_to_staging(
+                "htphong0909/TR_VPN", "sha_extra", tree, staging_root,
+                opener=lambda req, timeout=0: _FakeResp(zip_with_extra), max_retries=1,
+            )
+        self.assertFalse(os.path.exists(os.path.join(staging_root, "sha_extra")))
+
+    def test_download_rejects_unsafe_commit_sha_without_touching_outside_dir(self):
+        outside_dir = os.path.join(self.base_dir, "outside")
+        os.makedirs(outside_dir, exist_ok=True)
+        sentinel = os.path.join(outside_dir, "keep.txt")
+        with open(sentinel, "wb") as f:
+            f.write(b"important")
+
+        staging_root = os.path.join(self.base_dir, ".update_staging")
+        app_bytes = b"print('v2')\n"
+        tree = GitTreeResult(
+            status="ok",
+            commit_sha="sha_v2",
+            etag='"e2"',
+            blobs={"main_app.py": {"sha": _git_blob_sha1(app_bytes), "size": len(app_bytes)}},
+        )
+
+        for bad_sha in ("../outside", "..", ".", "a/b", "a:b", ""):
+            with self.assertRaises(StagingVerificationError):
+                download_and_verify_zip_to_staging(
+                    "htphong0909/TR_VPN", bad_sha, tree, staging_root,
+                    opener=lambda req, timeout=0: _FakeResp(b""), max_retries=1,
+                )
+        self.assertTrue(os.path.isfile(sentinel))
+
+    def test_download_rejects_retry_exhaustion_crc_failure_and_non_zip(self):
+        app_bytes = b"print('v2')\n" * 20
+        zip_bytes = _make_github_zip("TR_VPN-sha_v2", {"main_app.py": app_bytes})
+        tree = GitTreeResult(
+            status="ok",
+            commit_sha="sha_retry",
+            etag='"e7"',
+            blobs={"main_app.py": {"sha": _git_blob_sha1(app_bytes), "size": len(app_bytes)}},
+        )
+        staging_root = os.path.join(self.base_dir, ".update_staging")
+
+        attempts = {"n": 0}
+        def always_truncated(req, timeout=0):
+            attempts["n"] += 1
+            return _FakeResp(zip_bytes[:10], headers={"Content-Length": str(len(zip_bytes))})
+
+        with self.assertRaises(StagingVerificationError):
+            download_and_verify_zip_to_staging(
+                "htphong0909/TR_VPN", "sha_retry", tree, staging_root,
+                opener=always_truncated, max_retries=2,
+            )
+        self.assertEqual(attempts["n"], 2)
+
+        # Non-ZIP payload
+        with self.assertRaises(StagingVerificationError):
+            download_and_verify_zip_to_staging(
+                "htphong0909/TR_VPN", "sha_nonzip", tree, staging_root,
+                opener=lambda req, timeout=0: _FakeResp(b"not a zip archive"), max_retries=1,
+            )
+
+        # Corrupt CRC-32 inside a stored ZIP entry
+        raw_buf = io.BytesIO()
+        with zipfile.ZipFile(raw_buf, "w", compression=zipfile.ZIP_STORED) as zf:
+            zf.writestr("TR_VPN-sha_crc/main_app.py", b"hello-world-payload")
+        corrupt_zip = bytearray(raw_buf.getvalue())
+        idx = corrupt_zip.index(b"hello-world-payload")
+        corrupt_zip[idx] ^= 0xFF
+        with self.assertRaises(StagingVerificationError):
+            download_and_verify_zip_to_staging(
+                "htphong0909/TR_VPN", "sha_crc", tree, staging_root,
+                opener=lambda req, timeout=0: _FakeResp(bytes(corrupt_zip)), max_retries=1,
+            )
 
 
 if __name__ == "__main__":
