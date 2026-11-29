@@ -1,11 +1,17 @@
 import asyncio
+import os
+import time
 from typing import Optional
 from fastapi import APIRouter, BackgroundTasks, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
+from core.updater.runner import run_startup_gate, trigger_staged_swap
+from core.updater.state import DEFAULT_VERSION, load_manifest, load_update_state
 from core.vpn.blacklist import load_config, remove_from_blacklist
 from web.backend.controller import AppState, ConnectionController, select_auto_connect_hosts
+
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 router = APIRouter(prefix="/api")
 controller = ConnectionController()
@@ -125,3 +131,45 @@ async def stream_logs():
             controller.unsubscribe_logs(q)
 
     return StreamingResponse(event_generator(), media_type="text/event-stream")
+
+
+@router.get("/update/status")
+def get_update_status():
+    manifest = load_manifest(BASE_DIR) or {}
+    state = load_update_state(BASE_DIR)
+    commit = state.get("installed_commit")
+    return {
+        "version": manifest.get("version") or DEFAULT_VERSION,
+        "installed_commit": commit,
+        "short_commit": commit[:7] if isinstance(commit, str) and commit else None,
+        "last_check_status": state.get("last_check_status", "never"),
+        "last_checked_at": state.get("last_checked_at", 0.0),
+        "last_error": state.get("last_error"),
+    }
+
+
+@router.post("/update/check")
+def check_for_updates(background_tasks: BackgroundTasks):
+    if controller.get_status()["state"] != AppState.DISCONNECTED:
+        raise HTTPException(status_code=400, detail="Hãy ngắt kết nối VPN trước khi kiểm tra/cập nhật.")
+
+    manifest = load_manifest(BASE_DIR)
+    res = run_startup_gate(
+        BASE_DIR,
+        argv=[],
+        apply_on_update=False,
+    )
+    if res.blocked_reason:
+        raise HTTPException(status_code=500, detail=res.blocked_reason)
+    if res.status == "update_staged" and res.staged_update is not None:
+        def _delayed_swap():
+            time.sleep(0.35)
+            trigger_staged_swap(
+                BASE_DIR,
+                res.staged_update,
+                manifest,
+                on_before_swap=lambda: controller.cancel_or_disconnect(async_mode=False),
+            )
+        background_tasks.add_task(_delayed_swap)
+        return {"status": "updating", "staged_commit": res.staged_commit}
+    return {"status": res.status, "staged_commit": res.staged_commit}

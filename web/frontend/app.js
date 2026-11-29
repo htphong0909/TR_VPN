@@ -6,6 +6,11 @@ document.addEventListener("DOMContentLoaded", () => {
     initLogStream();
     startStatusPolling();
     loadServers();
+    loadUpdateStatus();
+    const btnUpdate = document.getElementById("btnCheckUpdate");
+    if (btnUpdate) {
+        btnUpdate.addEventListener("click", handleCheckUpdate);
+    }
 });
 
 // SSE Log Stream
@@ -280,5 +285,56 @@ async function launchWebsite(url) {
         }
     } catch (e) {
         alert("Lỗi kết nối tới backend: " + e.message);
+    }
+}
+
+async function loadUpdateStatus() {
+    const tag = document.getElementById("versionTag");
+    if (!tag) return;
+    try {
+        const resp = await fetch(`${API_BASE}/api/update/status`);
+        if (!resp.ok) return;
+        const data = await resp.json();
+        const ver = data.version || "3.1";
+        const commitPart = data.short_commit ? ` (${data.short_commit})` : "";
+        const offlineNote = data.last_check_status === "offline" ? " • Offline" : "";
+        tag.textContent = `v${ver}${commitPart}${offlineNote}`;
+    } catch (e) {
+        console.error("Load update status failed:", e);
+    }
+}
+
+async function handleCheckUpdate() {
+    const btn = document.getElementById("btnCheckUpdate");
+    if (!btn) return;
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "Đang kiểm tra...";
+    try {
+        const resp = await fetch(`${API_BASE}/api/update/check`, { method: "POST" });
+        const body = await resp.json().catch(() => ({}));
+        if (!resp.ok) {
+            alert(body.detail || "Không thể kiểm tra cập nhật.");
+            return;
+        }
+        if (body.status === "updating") {
+            btn.textContent = "Đang cập nhật & khởi động lại...";
+            return;
+        }
+        await loadUpdateStatus();
+        if (body.status === "up_to_date") {
+            btn.textContent = "Đã là bản mới nhất";
+            setTimeout(() => { btn.textContent = orig; }, 2500);
+            return;
+        }
+    } catch (e) {
+        alert("Lỗi kiểm tra cập nhật: " + e.message);
+    } finally {
+        if (btn.textContent !== "Đang cập nhật & khởi động lại...") {
+            btn.disabled = false;
+            if (btn.textContent === "Đang kiểm tra...") {
+                btn.textContent = orig;
+            }
+        }
     }
 }

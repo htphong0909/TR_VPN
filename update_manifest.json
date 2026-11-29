@@ -1,0 +1,337 @@
+{
+  "schema_version": 1,
+  "repo": "htphong0909/TR_VPN",
+  "branch": "main",
+  "version": "3.1.0",
+  "requirements_sha256": "d111f718ab0cac8d5b865fe5b6b46477ceb1b60ddf5712ad2b90c08f4edcd2ec",
+  "files": {
+    ".gitattributes": {
+      "size": 96,
+      "sha256": "95e337a1612cf8aa898d76a63e5b84f155992b0c8fecd9c5970e9278c22d6860"
+    },
+    ".github/workflows/update-manifest.yml": {
+      "size": 786,
+      "sha256": "41f8ffc9f969670405e38d6dbc121d6067638cacfd7d6aaa2df31e2d396dd2cf"
+    },
+    ".gitignore": {
+      "size": 395,
+      "sha256": "a8db803acb785cad1ae7d4cf1fa3e27875b39451acbc4a0aa924c73e250278df"
+    },
+    "AutoKoreaVPN.exe": {
+      "size": 74240,
+      "sha256": "6d0a0e0c05c97428481608f994257139dbb3935128e6dd8ceba3a28eadf9460b"
+    },
+    "LICENSE": {
+      "size": 11357,
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+    },
+    "README.md": {
+      "size": 2276,
+      "sha256": "f76cf89e8a70f0c4a77379392d3fc8f7e8205c003c2de134916529d7c215e9b4"
+    },
+    "Run_AutoVPN.bat": {
+      "size": 1127,
+      "sha256": "dc40577fdd7cdd92e24c8940cba120f823e28f263bb7035527868f0806bf3d72"
+    },
+    "app.manifest": {
+      "size": 697,
+      "sha256": "c97b450dd9c0951e2ff289bfc8e27271217df2b17bd445d7109b9107c3e7f008"
+    },
+    "bin_ovpn/3proxy.exe": {
+      "size": 1578968,
+      "sha256": "983dbffc06cfe44e530f28b4928e01ad8d5dc7d68e188f02a6cbd07646cae2a2"
+    },
+    "bin_ovpn/3proxy.pkg": {
+      "size": 1210727,
+      "sha256": "ddc1c5ee41c4ec41039a8344ef367c490a18bf5382fbc4cdb76aaa3b1ff50919"
+    },
+    "bin_ovpn/libcrypto-3-x64.dll": {
+      "size": 5360912,
+      "sha256": "8c4e4cb899780e60314bc6b76bc28df30679769e13c170230a7d2856ee71c595"
+    },
+    "bin_ovpn/libopenvpn_plap.dll": {
+      "size": 1306392,
+      "sha256": "362facaca5e96d9bd044ff73ca2f15022089c9cba02feebddc4c3640227e6cb4"
+    },
+    "bin_ovpn/libpkcs11-helper-1.dll": {
+      "size": 133400,
+      "sha256": "8cd2aecfbe5736f7de37d1d2ac92a656922a04bee8c4a55f4151bba938bc19f8"
+    },
+    "bin_ovpn/libssl-3-x64.dll": {
+      "size": 903448,
+      "sha256": "6eeec12022492a4742eed0fa4405185cb262de79f15d8def16cbe25a4e9d2148"
+    },
+    "bin_ovpn/openvpn.exe": {
+      "size": 1028528,
+      "sha256": "02e7851265e0ce63e700c606722fe12a980c95c9f52ab182b32e33820a63ad31"
+    },
+    "bin_ovpn/openvpnserv.exe": {
+      "size": 66480,
+      "sha256": "dcc44dd29a1308f309c6ea0d833f913c43ddd4cca79736ae6c6e5cfece27c60a"
+    },
+    "bin_ovpn/openvpnserv2.exe": {
+      "size": 24504,
+      "sha256": "d1e995a2d32e7833a369aa849e8b877162e07c1a161c6dccb95ca2052fc8b1e7"
+    },
+    "bin_ovpn/openvpnservmsg.dll": {
+      "size": 2560,
+      "sha256": "daa140ac8686a49ee1a78a346047074ccfb0f6f6c28ee28787874e5fc816a2d0"
+    },
+    "bin_ovpn/tapctl.exe": {
+      "size": 42928,
+      "sha256": "eaeec5e3272cf68afaa090e31f4b2761a472a48504861db9be5a10983d0988f8"
+    },
+    "bin_ovpn/vcruntime140.dll": {
+      "size": 97152,
+      "sha256": "c51c64dfb7c445ecf0001f69c27e13299ddcfba0780efa72b866a7487b7491c7"
+    },
+    "core/__init__.py": {
+      "size": 15,
+      "sha256": "4c44d2b604e84deed04ac0998111c3936a1212b94b268786374b05838631dbf7"
+    },
+    "core/common.py": {
+      "size": 3786,
+      "sha256": "066a7fb1929cee4c819b1989d34da64ca5c965ce3262eaa1bbcb6c01b2c1378d"
+    },
+    "core/routing/__init__.py": {
+      "size": 25,
+      "sha256": "edbee01c3ab192acd6ce9527b87e8216fc0f27c71aa8c727c75f088d122db771"
+    },
+    "core/routing/proxifier.py": {
+      "size": 4814,
+      "sha256": "c5ed5d25b1499c724ccf0fd6808931f89a04b530a3c75f6739effe00d5b24b42"
+    },
+    "core/routing/proxy.py": {
+      "size": 3966,
+      "sha256": "0113d6e497cee1dd29bf2d836e0e609c6af68c761ca6df9f374c0f68a84ce190"
+    },
+    "core/routing/supervisor.py": {
+      "size": 4199,
+      "sha256": "c8c544aff56c884fd4119c0f69fedfcd26f092f5e646bc98336427f80a05e2cc"
+    },
+    "core/updater/__init__.py": {
+      "size": 61,
+      "sha256": "9ea2b8421ee69b093760aed748cff766ac03761241e4f0eb7f75e9649a3d7bab"
+    },
+    "core/updater/apply.py": {
+      "size": 17463,
+      "sha256": "c814cf460fdfb5089c4fc9d6d21462ee1883ba999edafec6cbb47db3f9032c32"
+    },
+    "core/updater/github_client.py": {
+      "size": 16449,
+      "sha256": "64fc084ff05fa19965b0b09503855fab45874cb1910484b97fdac4235833125a"
+    },
+    "core/updater/integrity.py": {
+      "size": 8395,
+      "sha256": "e5e8a26b7ec21999a0421cb711a7ee02fe7908f4e6e97e620cd8d2ae202ee45a"
+    },
+    "core/updater/runner.py": {
+      "size": 9508,
+      "sha256": "8a1da854f6ae42f09274da2d778fbb2e7b155aa87f65df4ec1950c66da16bf09"
+    },
+    "core/updater/splash.py": {
+      "size": 3574,
+      "sha256": "31c0f207f146e16be2f272ad37a266c4c22bb91417cf4465846fece84894162c"
+    },
+    "core/updater/state.py": {
+      "size": 3900,
+      "sha256": "b9723f7d85faf687e5ac6f375da77410e160227b7212c7f2e871f9c50bd15403"
+    },
+    "core/vpn/__init__.py": {
+      "size": 21,
+      "sha256": "9816b2e81bd59ca50b3f1ea3bfa224dbae46994e08af006dae8f5f5b8fcebd21"
+    },
+    "core/vpn/adapter.py": {
+      "size": 5718,
+      "sha256": "0370c3b8e36de9e0b4bbdf0d7ec500fec69d84a1d97b12a8c567f93f6b06c6ab"
+    },
+    "core/vpn/blacklist.py": {
+      "size": 1994,
+      "sha256": "aa795c69d15cf6c965dffa5b7ee2df7e2f90fa3cbc0558f252fcc75d0ad546ae"
+    },
+    "core/vpn/egress.py": {
+      "size": 1861,
+      "sha256": "d9713a7a7947acff3081588deb213cc71939d3196d2508ec9fef51d698eb15d3"
+    },
+    "core/vpn/openvpn.py": {
+      "size": 7776,
+      "sha256": "1c0fde5f974f8002320cbae31a137cf9a5b4c82d5c8fc6af6826907a8d725f0d"
+    },
+    "core/vpn/probe.py": {
+      "size": 4780,
+      "sha256": "0dfdd14ec4fda973743c4c9a7c67a8e4ef4bc7f2f285051641d8da065d305dd9"
+    },
+    "core/vpn/vpngate.py": {
+      "size": 2832,
+      "sha256": "347e6a86843fb2ba82c689cc3d0d5385ce1aa5412cc752eca351adbf788a7e4b"
+    },
+    "docs/superpowers/plans/2026-11-27-vpn-optimization-plan.md": {
+      "size": 77876,
+      "sha256": "b88e1deafd8767bcf07bcb73d107cf4e2d6a84fbc2df9ec7f4577caefefaa592"
+    },
+    "docs/superpowers/plans/2026-11-29-github-auto-update-plan.md": {
+      "size": 118965,
+      "sha256": "98f63b5eeb4d13d096f00399a9999873faae28b20fd62842b20d096701bdb1ed"
+    },
+    "docs/superpowers/specs/2026-11-27-vpn-optimization-design.md": {
+      "size": 8583,
+      "sha256": "fcba1c0302044e4794a3ae3499fe11b5ef6835a85c0061cf1b3472b067f3ca04"
+    },
+    "docs/superpowers/specs/2026-11-29-github-auto-update-design.md": {
+      "size": 17961,
+      "sha256": "550b09686737fb9b0f77d982cc9088870c63c55afaec5b989d5c288176a97c98"
+    },
+    "drivers/ProxifierSetup.exe": {
+      "size": 5498000,
+      "sha256": "db20473361892bef8a3516b7017ea414790edd12ba2ef1b41a7350375c31b4c4"
+    },
+    "drivers/tap_setup.exe": {
+      "size": 605592,
+      "sha256": "1c44e77ab148ddfb174de8041100efc38c4f23500183faff88f9badac5782e3c"
+    },
+    "icon_app.ico": {
+      "size": 67072,
+      "sha256": "b13604c50425020b49751607db5e975b82f4d591a4e1f280fbae105e1f1ce091"
+    },
+    "launcher.cs": {
+      "size": 4823,
+      "sha256": "401398136a803131e471f1e1d7852bf10e7b72fd305ac090329ba777d1d1b138"
+    },
+    "main_app.py": {
+      "size": 4068,
+      "sha256": "c8e237989f29ac4fc5e828f18abde76a75bb2c55da106ed80fde0ae15da8a98d"
+    },
+    "requirements.txt": {
+      "size": 126,
+      "sha256": "d111f718ab0cac8d5b865fe5b6b46477ceb1b60ddf5712ad2b90c08f4edcd2ec"
+    },
+    "setup_embed_env.py": {
+      "size": 5047,
+      "sha256": "ac8f2a82c77d45484082a51f2f11e843149207a501f7c95f3a4c610bb10bdd6a"
+    },
+    "tests/benchmark_and_verify.py": {
+      "size": 39823,
+      "sha256": "1ae06a0e66853edb02f21505179e7dceb391b8d48ec51e8ee6e91af254942696"
+    },
+    "tests/test_benchmark_logic.py": {
+      "size": 12950,
+      "sha256": "07b996d6b8bc31ddb61bc42581cffa6d87e035fa37998f455ab26877ddf3fe3e"
+    },
+    "tests/test_binaries.py": {
+      "size": 1321,
+      "sha256": "d8eaa5ad7a75595cb7dca75f2ce77039488f514e85706b15f48ac656e5c185b7"
+    },
+    "tests/test_build_manifest.py": {
+      "size": 2238,
+      "sha256": "05dc5401215d7ef03bc7ee67ffed48854da23975ab5ebe53ee327f62c9e4c76f"
+    },
+    "tests/test_connection_controller.py": {
+      "size": 30386,
+      "sha256": "074ef3405d7ad67d2024a5b6478c0d4efc6a2c0b8af4e25c77081b7f88fc2013"
+    },
+    "tests/test_launcher.py": {
+      "size": 981,
+      "sha256": "da57003a67a462e4d156ceccdcd766c7ff64b54adccfb445d0511e087fbfd136"
+    },
+    "tests/test_live_api_e2e.py": {
+      "size": 6443,
+      "sha256": "35784f7ad4a52fa7331e3ea2f2ca98772756ffef06e7eba3554453aee88584d1"
+    },
+    "tests/test_live_app_e2e.py": {
+      "size": 7872,
+      "sha256": "c330afd31ae8ebc0bbbd8a93a9a0b38bf6b5e30f313e8b6308cee62e63b2413f"
+    },
+    "tests/test_native_window.py": {
+      "size": 984,
+      "sha256": "102573cf04f480f42e9f3a46a415814fed889f216e2c9f54d79236e55ccb1db2"
+    },
+    "tests/test_openvpn_and_egress.py": {
+      "size": 8426,
+      "sha256": "3b3d21eab363732aabf3c0ee867994d974bf72dc98db90297108aa4cd8805764"
+    },
+    "tests/test_standalone_shell.py": {
+      "size": 750,
+      "sha256": "f09a9facb77f10cbac75e20d57faade9ca94c7f8ebec677f9544a68eeae81ca4"
+    },
+    "tests/test_unit_adapter.py": {
+      "size": 4651,
+      "sha256": "4677c4a1dab63dfc3da28d2b6b3eb62c63a7f188863555f43236d8727595c570"
+    },
+    "tests/test_unit_routing.py": {
+      "size": 4783,
+      "sha256": "a71af811a5dc2dfe4c8cb9be85a71cbca9d00c7ede744ed6a6a8cf5c13a980ab"
+    },
+    "tests/test_unit_vpn.py": {
+      "size": 1089,
+      "sha256": "d2c7b286d710b677fc49a4a808749ad5d0749e4dee66c5702807f12864e3cb45"
+    },
+    "tests/test_updater_apply.py": {
+      "size": 22634,
+      "sha256": "7f6a2fe84f83cfed7f58d47afb0cabd02a710b24d12d0ab50ef86a6c29f137d6"
+    },
+    "tests/test_updater_github_client.py": {
+      "size": 16809,
+      "sha256": "cb96489b6e89318536e0d23d7c35892d0e9440382215fc09183663b1ff8f284d"
+    },
+    "tests/test_updater_integrity.py": {
+      "size": 8490,
+      "sha256": "c581f93e1a0c497f3c2291362be18fb180e9b9facbb0d631f9dca0d268501b6e"
+    },
+    "tests/test_updater_runner.py": {
+      "size": 20116,
+      "sha256": "3c30b249622f9a84bccebd2dbc3556f1925c4b9a921bbf605383e5146fe5da47"
+    },
+    "tests/test_vpn_probe.py": {
+      "size": 7237,
+      "sha256": "49bae9440a4e9ec921125d0c9a04c5609eefe9b99c997d4819b733672f7e2d38"
+    },
+    "tests/test_vpngate_parsing.py": {
+      "size": 845,
+      "sha256": "f78ad1eb34f6d2091648de3b0eac7b94ca8026a88968064d48af5e9e28ea1d23"
+    },
+    "tests/test_web_backend_api.py": {
+      "size": 4697,
+      "sha256": "3e872abd97772392ee0281a310197f21da796d546a04ed5cd947db7021fcf8dd"
+    },
+    "tools/__init__.py": {
+      "size": 36,
+      "sha256": "208f0f7036439c83b2d791d5fd42c8dbbd69c64fd10c2fbbd4429b467c4a7b19"
+    },
+    "tools/build_manifest.py": {
+      "size": 2988,
+      "sha256": "657ebd53077a8eb4cfc92fc24c2e262f1b44288238a86d39f30eafde35d0ec48"
+    },
+    "web/__init__.py": {
+      "size": 14,
+      "sha256": "7c4a47f85d0caeab38d66e85c67a0d0376fa530f1fcf1496c78267a322061d07"
+    },
+    "web/backend/__init__.py": {
+      "size": 22,
+      "sha256": "fb5d5f6f10d3a7fa08aaf309e8d1d07d107a535cadc76a352409578ed42b947c"
+    },
+    "web/backend/api.py": {
+      "size": 5834,
+      "sha256": "5fb11f3a364c95b695ae6b46904acab639573cde8eca59b4ff130bb82c8949d3"
+    },
+    "web/backend/controller.py": {
+      "size": 21670,
+      "sha256": "aa38b02d545787710fab17ad67a9cdc133dff43e454ab003aaa45edb6dd2ca8b"
+    },
+    "web/backend/server.py": {
+      "size": 1057,
+      "sha256": "00b07976b6ebf2d3ffa6252e03f1a107c764001ea3305485743c4cfd48be47e0"
+    },
+    "web/frontend/app.js": {
+      "size": 12238,
+      "sha256": "4eb5c43f449ea73a813221ba2db0e0c298d02ed0fe1913e57a78b78d819e4f2d"
+    },
+    "web/frontend/index.html": {
+      "size": 6445,
+      "sha256": "d55281d1f5f3a39a871e1a8e372940f1907569091f80436f79c2366f162cac9b"
+    },
+    "web/frontend/style.css": {
+      "size": 11783,
+      "sha256": "b41396c75d26f0837178cb68160f6cda9d8e50d6dd4886ab1fe5d1fb492291e2"
+    }
+  }
+}

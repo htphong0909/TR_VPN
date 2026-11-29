@@ -90,6 +90,34 @@ body {
     letter-spacing: 1px;
 }
 
+.version-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.btn-update-mini {
+    background: rgba(56, 189, 248, 0.12);
+    border: 1px solid rgba(56, 189, 248, 0.3);
+    color: var(--accent-cyan);
+    font-family: var(--font-ui);
+    font-size: 10px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.btn-update-mini:hover:not(:disabled) {
+    background: rgba(56, 189, 248, 0.24);
+}
+
+.btn-update-mini:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
 .status-widget {
     display: flex;
     align-items: center;

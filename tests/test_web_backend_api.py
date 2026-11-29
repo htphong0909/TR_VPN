@@ -67,5 +67,41 @@ class TestWebBackendApi(unittest.TestCase):
         self.assertIn("addEventListener", render_fn)
         self.assertNotIn("tr.innerHTML", render_fn)
 
+    def test_update_status_and_check_endpoints(self):
+        from unittest.mock import patch
+        from core.updater.runner import StartupResult
+        from web.backend import api as web_api
+
+        resp = self.client.get("/api/update/status")
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertIn("version", body)
+        self.assertIn("last_check_status", body)
+
+        with patch.object(web_api.controller, "get_status", return_value={"state": "CONNECTED"}):
+            blocked = self.client.post("/api/update/check")
+            self.assertEqual(blocked.status_code, 400)
+
+        with patch.object(web_api.controller, "get_status", return_value={"state": "DISCONNECTED"}):
+            with patch("web.backend.api.run_startup_gate", return_value=StartupResult(proceed=True, status="up_to_date")):
+                ok_resp = self.client.post("/api/update/check")
+                self.assertEqual(ok_resp.status_code, 200)
+                self.assertEqual(ok_resp.json()["status"], "up_to_date")
+
+            dummy_staged = object()
+            with patch("web.backend.api.run_startup_gate", return_value=StartupResult(proceed=True, status="update_staged", staged_commit="abc1234", staged_update=dummy_staged)):
+                with patch("web.backend.api.trigger_staged_swap"):
+                    upd_resp = self.client.post("/api/update/check")
+                    self.assertEqual(upd_resp.status_code, 200)
+                    self.assertEqual(upd_resp.json()["status"], "updating")
+                    self.assertEqual(upd_resp.json()["staged_commit"], "abc1234")
+
+        html_resp = self.client.get("/")
+        self.assertIn("btnCheckUpdate", html_resp.text)
+        self.assertIn("versionTag", html_resp.text)
+        js_resp = self.client.get("/app.js")
+        self.assertIn("/api/update/status", js_resp.text)
+        self.assertIn("/api/update/check", js_resp.text)
+
 if __name__ == "__main__":
     unittest.main()
