@@ -1,0 +1,646 @@
+import os
+import sys
+import threading
+import time
+import unittest
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from web.backend.controller import (
+    AppState,
+    ConnectionController,
+    select_auto_connect_hosts,
+    find_browser_executable,
+)
+from web.backend.server import create_app
+
+
+class TestConnectionController(unittest.TestCase):
+    def test_select_auto_connect_hosts_prioritizes_reachable_last_connected(self):
+        servers = [
+            {"hostname": "srv1", "reachable": True},
+            {"hostname": "srv2", "reachable": True},
+            {"hostname": "srv_last", "reachable": True},
+            {"hostname": "srv_dead", "reachable": False},
+        ]
+        chosen = select_auto_connect_hosts(servers, last_connected="srv_last", blacklist={}, limit=4)
+        self.assertEqual(chosen[0], "srv_last")
+        self.assertEqual(chosen[:3], ["srv_last", "srv1", "srv2"])
+        self.assertNotIn("srv_dead", chosen)
+
+    def test_select_auto_connect_hosts_skips_blacklisted_and_falls_back_if_no_reachable(self):
+        servers = [
+            {"hostname": "srv_bad", "reachable": True},
+            {"hostname": "srv_unreach", "reachable": False},
+        ]
+        chosen = select_auto_connect_hosts(
+            servers,
+            last_connected="srv_bad",
+            blacklist={"srv_bad": {"reason": "timeout"}},
+            limit=4,
+        )
+        self.assertEqual(chosen, ["srv_unreach"])
+
+    def test_find_browser_executable_checks_known_paths(self):
+        with patch("web.backend.controller.os.path.exists", side_effect=lambda p: p.endswith(r"\msedge.exe")):
+            path = find_browser_executable("msedge.exe")
+            self.assertIsNotNone(path)
+            self.assertTrue(path.endswith("msedge.exe"))
+        self.assertIsNone(find_browser_executable("unknown-browser.exe"))
+
+    def test_zombie_tunnel_is_rejected_and_falls_back_to_second_server(self):
+        ctrl = ConnectionController()
+        ctrl.cached_servers = [
+            {"hostname": "zombie_kr", "reachable": True},
+            {"hostname": "healthy_kr", "reachable": True},
+        ]
+
+        connect_calls = []
+        blacklisted = []
+
+        def fake_connect(host, log_cb=print, cancel_check=lambda: False, is_proxy_mode=True, timeout_seconds=15):
+            connect_calls.append(host)
+            return True, "AutoKoreaVPN"
+
+        def fake_verify(proxy_port=10800, timeout=4.0, log_cb=print):
+            if connect_calls[-1] == "zombie_kr":
+                return False, None, None, "Timeout"
+            return True, "218.52.95.131", "KR", "OK"
+
+        with patch("web.backend.controller.ensure_tap_interface", return_value=True), \
+             patch("web.backend.controller.create_and_connect", side_effect=fake_connect), \
+             patch("web.backend.controller.get_interface_ip", return_value="10.211.1.11"), \
+             patch("web.backend.controller.default_supervisor.start_routing", return_value=True), \
+             patch("web.backend.controller.default_supervisor.stop_routing"), \
+             patch("web.backend.controller.clean_old_profiles"), \
+             patch("web.backend.controller.verify_socks5_kr_egress", side_effect=fake_verify), \
+             patch("web.backend.controller.add_to_blacklist", side_effect=lambda h, r: blacklisted.append((h, r))), \
+             patch("web.backend.controller.set_last_connected"):
+            ctrl._run_connection_task(["zombie_kr", "healthy_kr"], "proxy", "msedge.exe", session_id=1)
+
+        st = ctrl.get_status()
+        self.assertEqual(st["state"], AppState.CONNECTED)
+        self.assertEqual(st["host"], "healthy_kr")
+        self.assertEqual(blacklisted, [("zombie_kr", "Tunnel no KR egress")])
+
+    def test_no_dhcp_ip_blacklists_host_and_falls_back(self):
+        ctrl = ConnectionController()
+        blacklisted = []
+
+        def fake_get_ip(alias):
+            return None if fake_connect_hosts[-1] == "no_dhcp_kr" else "10.211.1.55"
+
+        fake_connect_hosts = []
+
+        def fake_connect(host, log_cb=print, cancel_check=lambda: False, is_proxy_mode=True, timeout_seconds=15):
+            fake_connect_hosts.append(host)
+            return True, "AutoKoreaVPN"
+
+        with patch("web.backend.controller.ensure_tap_interface", return_value=True), \
+             patch("web.backend.controller.create_and_connect", side_effect=fake_connect), \
+             patch("web.backend.controller.get_interface_ip", side_effect=fake_get_ip), \
+             patch("web.backend.controller.time.sleep"), \
+             patch("web.backend.controller.time.perf_counter", side_effect=[0.0, 9.0, 0.0, 0.1]), \
+             patch("web.backend.controller.default_supervisor.start_routing", return_value=True), \
+             patch("web.backend.controller.default_supervisor.stop_routing"), \
+             patch("web.backend.controller.clean_old_profiles"), \
+             patch("web.backend.controller.verify_socks5_kr_egress", return_value=(True, "218.52.95.131", "KR", "OK")), \
+             patch("web.backend.controller.add_to_blacklist", side_effect=lambda h, r: blacklisted.append((h, r))), \
+             patch("web.backend.controller.set_last_connected"):
+            sid = ctrl.begin_connect(["no_dhcp_kr", "ok_kr"], "proxy", "msedge.exe")
+            ctrl._run_connection_task(["no_dhcp_kr", "ok_kr"], "proxy", "msedge.exe", session_id=sid)
+
+        st = ctrl.get_status()
+        self.assertEqual(st["state"], AppState.CONNECTED)
+        self.assertEqual(st["host"], "ok_kr")
+        self.assertEqual(blacklisted, [("no_dhcp_kr", "No DHCP IP")])
+
+    def test_cancel_mid_connect_prevents_stale_connected_state(self):
+        ctrl = ConnectionController()
+        started = threading.Event()
+
+        def slow_connect(host, log_cb=print, cancel_check=lambda: False, is_proxy_mode=True, timeout_seconds=15):
+            started.set()
+            for _ in range(20):
+                if cancel_check():
+                    return False, None
+                time.sleep(0.02)
+            return True, "AutoKoreaVPN"
+
+        with patch("web.backend.controller.ensure_tap_interface", return_value=True), \
+             patch("web.backend.controller.create_and_connect", side_effect=slow_connect), \
+             patch("web.backend.controller.default_supervisor.stop_routing"), \
+             patch("web.backend.controller.clean_old_profiles"):
+            sid = ctrl.begin_connect(["srv1"], "proxy", "msedge.exe")
+            t = threading.Thread(target=ctrl._run_connection_task, args=(["srv1"], "proxy", "msedge.exe", sid), daemon=True)
+            t.start()
+            started.wait(timeout=2)
+            ctrl.cancel_or_disconnect(async_mode=False)
+            t.join(timeout=2)
+
+        self.assertEqual(ctrl.get_status()["state"], AppState.DISCONNECTED)
+
+    def test_cancel_or_disconnect_while_disconnecting_does_not_spawn_duplicate_cleanup(self):
+        ctrl = ConnectionController()
+        with ctrl._lock:
+            ctrl._state["state"] = AppState.DISCONNECTING
+            ctrl._desired_connected = True
+            ctrl._session_id = 3
+
+        with patch.object(ctrl, "_cleanup_network") as mock_cleanup, \
+             patch("web.backend.controller.threading.Thread") as mock_thread:
+            result = ctrl.cancel_or_disconnect(async_mode=True)
+
+        self.assertEqual(result, AppState.DISCONNECTING)
+        self.assertFalse(ctrl._desired_connected)
+        self.assertEqual(ctrl._session_id, 4)
+        mock_cleanup.assert_not_called()
+        mock_thread.assert_not_called()
+
+    def test_begin_connect_reconnecting_raises_when_user_disconnected(self):
+        ctrl = ConnectionController()
+        with ctrl._lock:
+            ctrl._desired_connected = False
+            ctrl._state["state"] = AppState.DISCONNECTED
+
+        with self.assertRaises(RuntimeError) as ctx:
+            ctrl.begin_connect(["srv1"], "proxy", "msedge.exe", reconnecting=True)
+        self.assertIn("Reconnect aborted by user disconnect", str(ctx.exception))
+
+    def test_watchdog_triggers_auto_failover_when_tunnel_drops(self):
+        ctrl = ConnectionController()
+        with ctrl._lock:
+            ctrl._state["state"] = AppState.CONNECTED
+            ctrl._state["host"] = "dropped_kr"
+            ctrl._state["mode"] = "proxy"
+            ctrl._state["browser"] = "msedge.exe"
+            ctrl._desired_connected = True
+            ctrl._session_id = 5
+
+        ctrl.cached_servers = [
+            {"hostname": "dropped_kr", "reachable": True},
+            {"hostname": "backup_kr", "reachable": True},
+        ]
+
+        blacklisted = []
+        with patch("web.backend.controller.check_vpn_status", return_value=False), \
+             patch("web.backend.controller.load_config", return_value={"blacklist": {}, "last_connected": None}), \
+             patch("web.backend.controller.add_to_blacklist", side_effect=lambda h, r: blacklisted.append(h)), \
+             patch("web.backend.controller.get_korea_servers_from_web", return_value=ctrl.cached_servers), \
+             patch("web.backend.controller.ensure_tap_interface", return_value=True), \
+             patch("web.backend.controller.create_and_connect", return_value=(True, "AutoKoreaVPN")), \
+             patch("web.backend.controller.get_interface_ip", return_value="10.211.1.22"), \
+             patch("web.backend.controller.default_supervisor.start_routing", return_value=True), \
+             patch("web.backend.controller.default_supervisor.stop_routing"), \
+             patch("web.backend.controller.clean_old_profiles"), \
+             patch("web.backend.controller.verify_socks5_kr_egress", return_value=(True, "218.52.95.131", "KR", "OK")), \
+             patch("web.backend.controller.set_last_connected"):
+            ctrl.run_watchdog_step()
+
+        st = ctrl.get_status()
+        self.assertEqual(st["state"], AppState.CONNECTED)
+        self.assertEqual(st["host"], "backup_kr")
+        self.assertIn("dropped_kr", blacklisted)
+
+    def test_user_disconnect_during_watchdog_reload_does_not_revive_connection(self):
+        ctrl = ConnectionController()
+        with ctrl._lock:
+            ctrl._state["state"] = AppState.CONNECTED
+            ctrl._state["host"] = "dropped_kr"
+            ctrl._state["mode"] = "proxy"
+            ctrl._state["browser"] = "msedge.exe"
+            ctrl._desired_connected = True
+            ctrl._session_id = 5
+
+        reload_started = threading.Event()
+        allow_reload_finish = threading.Event()
+
+        def slow_reload():
+            reload_started.set()
+            allow_reload_finish.wait(timeout=2)
+            return [{"hostname": "backup_kr", "reachable": True}]
+
+        with patch("web.backend.controller.check_vpn_status", return_value=False), \
+             patch("web.backend.controller.add_to_blacklist"), \
+             patch("web.backend.controller.default_supervisor.stop_routing"), \
+             patch("web.backend.controller.clean_old_profiles"), \
+             patch.object(ctrl, "reload_servers", side_effect=slow_reload), \
+             patch("web.backend.controller.load_config", return_value={"blacklist": {}, "last_connected": None}), \
+             patch("web.backend.controller.create_and_connect") as mock_connect:
+            t = threading.Thread(target=ctrl.run_watchdog_step, daemon=True)
+            t.start()
+            self.assertTrue(reload_started.wait(timeout=2))
+            ctrl.cancel_or_disconnect(async_mode=False)
+            allow_reload_finish.set()
+            t.join(timeout=2)
+
+        st = ctrl.get_status()
+        self.assertEqual(st["state"], AppState.DISCONNECTED)
+        self.assertFalse(ctrl._desired_connected)
+        mock_connect.assert_not_called()
+
+    def test_launch_website_returns_400_when_selected_browser_missing(self):
+        app = create_app()
+        client = TestClient(app)
+        with patch("web.backend.controller.find_browser_executable", return_value=None):
+            resp = client.post("/api/launch-website", json={"url": "https://tr.rhaon.co.kr/", "browser": "firefox.exe"})
+        self.assertEqual(resp.status_code, 400)
+
+    def test_launch_website_returns_200_and_spawns_browser_without_shell(self):
+        app = create_app()
+        client = TestClient(app)
+        with patch("web.backend.controller.find_browser_executable", return_value=r"C:\Browser\msedge.exe"), \
+             patch("web.backend.controller.subprocess.Popen") as mock_popen:
+            resp = client.post("/api/launch-website", json={"url": "https://tr.rhaon.co.kr/", "browser": "msedge.exe"})
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["status"], "LAUNCHED")
+        mock_popen.assert_called_once()
+        args, kwargs = mock_popen.call_args
+        self.assertEqual(args[0], [r"C:\Browser\msedge.exe", "https://tr.rhaon.co.kr/"])
+        self.assertNotIn("shell", kwargs)
+
+    def test_launch_website_rejects_invalid_urls_and_cli_flags(self):
+        app = create_app()
+        client = TestClient(app)
+        bad_urls = [
+            "--gpu-launcher=calc",
+            " --gpu-launcher=calc",
+            "-incognito",
+            "",
+            "   ",
+            "file:///C:/Windows/win.ini",
+            "javascript:alert(1)",
+            "https:///missing-host",
+            "not-a-url",
+        ]
+        with patch("web.backend.controller.find_browser_executable", return_value=r"C:\Browser\msedge.exe"), \
+             patch("web.backend.controller.subprocess.Popen") as mock_popen:
+            for bad_url in bad_urls:
+                with self.subTest(url=bad_url):
+                    resp = client.post("/api/launch-website", json={"url": bad_url, "browser": "msedge.exe"})
+                    self.assertEqual(resp.status_code, 400)
+                    self.assertEqual(resp.json()["detail"], "URL không hợp lệ: chỉ hỗ trợ liên kết http/https.")
+            mock_popen.assert_not_called()
+
+    def test_launch_website_allows_valid_portal_urls(self):
+        app = create_app()
+        client = TestClient(app)
+        valid_urls = [
+            "https://tr.rhaon.co.kr/",
+            "https://tr.hangame.com/",
+        ]
+        with patch("web.backend.controller.find_browser_executable", return_value=r"C:\Browser\msedge.exe"), \
+             patch("web.backend.controller.subprocess.Popen") as mock_popen:
+            for portal_url in valid_urls:
+                with self.subTest(url=portal_url):
+                    resp = client.post("/api/launch-website", json={"url": portal_url, "browser": "msedge.exe"})
+                    self.assertEqual(resp.status_code, 200)
+                    self.assertEqual(resp.json()["status"], "LAUNCHED")
+            self.assertEqual(mock_popen.call_count, 2)
+            self.assertEqual(mock_popen.call_args_list[0].args[0], [r"C:\Browser\msedge.exe", "https://tr.rhaon.co.kr/"])
+            self.assertEqual(mock_popen.call_args_list[1].args[0], [r"C:\Browser\msedge.exe", "https://tr.hangame.com/"])
+
+    def test_api_connect_and_disconnect_lifecycle(self):
+        import web.backend.api as api_mod
+
+        orig_controller = api_mod.controller
+        test_ctrl = ConnectionController()
+        test_ctrl.cached_servers = [{"hostname": "kr1", "reachable": True}]
+        api_mod.controller = test_ctrl
+        try:
+            app = create_app()
+            client = TestClient(app)
+
+            with patch("web.backend.api.load_config", return_value={"last_connected": None, "blacklist": {}}), \
+                 patch.object(test_ctrl, "_run_connection_task"):
+                resp = client.post("/api/connect", json={"mode": "proxy", "browser": "msedge.exe"})
+                self.assertEqual(resp.status_code, 200)
+                self.assertEqual(resp.json()["status"], "CONNECTING")
+                self.assertEqual(resp.json()["target_hosts"], ["kr1"])
+
+                resp2 = client.post("/api/connect", json={"mode": "proxy", "browser": "msedge.exe"})
+                self.assertEqual(resp2.status_code, 400)
+
+            with patch("web.backend.controller.default_supervisor.stop_routing"), \
+                 patch("web.backend.controller.clean_old_profiles"):
+                disc_resp = client.post("/api/disconnect")
+                self.assertEqual(disc_resp.status_code, 200)
+                self.assertEqual(disc_resp.json()["status"], AppState.DISCONNECTED)
+        finally:
+            api_mod.controller = orig_controller
+
+    def test_main_app_initializes_tap_and_watchdog_lifecycle(self):
+        import main_app
+
+        class FakeResp:
+            status_code = 200
+
+        class FakeServer:
+            should_exit = False
+
+        with patch("main_app.ctypes.windll.shell32.IsUserAnAdmin", return_value=1), \
+             patch("main_app.ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID"), \
+             patch("main_app.add_defender_exclusion"), \
+             patch("main_app.ensure_3proxy_ready"), \
+             patch("main_app.check_single_instance", return_value=True), \
+             patch("main_app.emergency_cleanup"), \
+             patch("main_app.start_server_in_thread", return_value=(FakeServer(), None)), \
+             patch("main_app.requests.get", return_value=FakeResp()), \
+             patch("main_app.ensure_tap_interface") as mock_tap, \
+             patch.object(main_app.controller, "start_watchdog") as mock_start_wd, \
+             patch.object(main_app.controller, "stop_watchdog") as mock_stop_wd, \
+             patch("main_app.webview.create_window"), \
+             patch("main_app.webview.start"), \
+             patch("main_app.os._exit") as mock_exit:
+            main_app.main()
+
+        mock_tap.assert_called_once_with(main_app.controller.push_log)
+        mock_start_wd.assert_called_once()
+        mock_stop_wd.assert_called_once()
+        mock_exit.assert_called_once_with(0)
+
+    def test_user_disconnect_and_new_connect_during_watchdog_reload_does_not_hijack(self):
+        ctrl = ConnectionController()
+        with ctrl._lock:
+            ctrl._state["state"] = AppState.CONNECTED
+            ctrl._state["host"] = "dropped_kr"
+            ctrl._state["mode"] = "proxy"
+            ctrl._state["browser"] = "msedge.exe"
+            ctrl._desired_connected = True
+            ctrl._session_id = 5
+
+        reload_started = threading.Event()
+        allow_reload_finish = threading.Event()
+
+        def slow_reload():
+            reload_started.set()
+            allow_reload_finish.wait(timeout=2)
+            return [{"hostname": "backup_kr", "reachable": True}]
+
+        with patch("web.backend.controller.check_vpn_status", return_value=False), \
+             patch("web.backend.controller.add_to_blacklist"), \
+             patch("web.backend.controller.default_supervisor.stop_routing"), \
+             patch("web.backend.controller.clean_old_profiles"), \
+             patch.object(ctrl, "reload_servers", side_effect=slow_reload), \
+             patch("web.backend.controller.load_config", return_value={"blacklist": {}, "last_connected": None}), \
+             patch("web.backend.controller.create_and_connect") as mock_connect:
+            t = threading.Thread(target=ctrl.run_watchdog_step, daemon=True)
+            t.start()
+            self.assertTrue(reload_started.wait(timeout=2))
+            ctrl.cancel_or_disconnect(async_mode=False)
+            manual_sid = ctrl.begin_connect(["manual_kr"], "proxy", "chrome.exe")
+            allow_reload_finish.set()
+            t.join(timeout=2)
+
+        st = ctrl.get_status()
+        self.assertEqual(st["state"], AppState.CONNECTING)
+        self.assertEqual(st["browser"], "chrome.exe")
+        self.assertEqual(ctrl._session_id, manual_sid)
+        mock_connect.assert_not_called()
+
+    def test_watchdog_no_backup_servers_sets_disconnected_error(self):
+        ctrl = ConnectionController()
+        with ctrl._lock:
+            ctrl._state["state"] = AppState.CONNECTED
+            ctrl._state["host"] = "dropped_kr"
+            ctrl._state["mode"] = "proxy"
+            ctrl._state["browser"] = "msedge.exe"
+            ctrl._desired_connected = True
+            ctrl._session_id = 5
+
+        with patch("web.backend.controller.check_vpn_status", return_value=False), \
+             patch("web.backend.controller.add_to_blacklist"), \
+             patch("web.backend.controller.default_supervisor.stop_routing"), \
+             patch("web.backend.controller.clean_old_profiles"), \
+             patch.object(ctrl, "reload_servers", return_value=[{"hostname": "dropped_kr", "reachable": True}]), \
+             patch("web.backend.controller.load_config", return_value={"blacklist": {}, "last_connected": None}):
+            ctrl.run_watchdog_step()
+
+        st = ctrl.get_status()
+        self.assertEqual(st["state"], AppState.DISCONNECTED)
+        self.assertFalse(st["healthy"])
+        self.assertFalse(ctrl._desired_connected)
+        self.assertIsNotNone(st["last_error"])
+
+    def test_push_log_cross_thread_delivery_to_async_subscriber(self):
+        import asyncio
+
+        ctrl = ConnectionController()
+        received = []
+
+        async def run_async_check():
+            q: asyncio.Queue = asyncio.Queue()
+            ctrl.subscribe_logs(q)
+            t = threading.Thread(target=ctrl.push_log, args=("hello from worker",), daemon=True)
+            t.start()
+            msg = await asyncio.wait_for(q.get(), timeout=2.0)
+            received.append(msg)
+            ctrl.unsubscribe_logs(q)
+            t.join(timeout=2)
+
+        asyncio.run(run_async_check())
+        self.assertEqual(len(received), 1)
+        self.assertIn("hello from worker", received[0])
+
+    def test_get_status_does_not_hold_lock_during_health_checks(self):
+        ctrl = ConnectionController()
+        with ctrl._lock:
+            ctrl._state["state"] = AppState.CONNECTED
+            ctrl._state["mode"] = "proxy"
+            ctrl._desired_connected = True
+            ctrl._session_id = 4
+
+        other_thread_acquired = []
+
+        def fake_is_healthy():
+            result = []
+
+            def try_lock():
+                acquired = ctrl._lock.acquire(blocking=False)
+                result.append(acquired)
+                if acquired:
+                    ctrl._lock.release()
+
+            t = threading.Thread(target=try_lock, daemon=True)
+            t.start()
+            t.join(timeout=1)
+            other_thread_acquired.extend(result)
+            return True
+
+        with patch("web.backend.controller.check_vpn_status", return_value=True), \
+             patch("web.backend.controller.default_supervisor.is_healthy", side_effect=fake_is_healthy):
+            st = ctrl.get_status()
+
+        self.assertTrue(st["healthy"])
+        self.assertEqual(other_thread_acquired, [True])
+
+    def test_reload_servers_serializes_concurrent_calls(self):
+        ctrl = ConnectionController()
+        active = 0
+        max_active = 0
+        counter_lock = threading.Lock()
+        first_entered = threading.Event()
+
+        def slow_fetch(log_cb=print):
+            nonlocal active, max_active
+            with counter_lock:
+                active += 1
+                max_active = max(max_active, active)
+                first_entered.set()
+            time.sleep(0.15)
+            with counter_lock:
+                active -= 1
+            return [{"hostname": "kr1", "reachable": True}]
+
+        with patch("web.backend.controller.get_korea_servers_from_web", side_effect=slow_fetch):
+            t1 = threading.Thread(target=ctrl.reload_servers, daemon=True)
+            t2 = threading.Thread(target=ctrl.reload_servers, daemon=True)
+            t1.start()
+            self.assertTrue(first_entered.wait(timeout=1))
+            t2.start()
+            t1.join(timeout=2)
+            t2.join(timeout=2)
+
+        self.assertEqual(max_active, 1)
+
+    def test_watchdog_sets_reconnecting_before_cleanup_and_recovers_on_reload_error(self):
+        ctrl = ConnectionController()
+        with ctrl._lock:
+            ctrl._state["state"] = AppState.CONNECTED
+            ctrl._state["host"] = "dropped_kr"
+            ctrl._state["mode"] = "proxy"
+            ctrl._state["browser"] = "msedge.exe"
+            ctrl._desired_connected = True
+            ctrl._session_id = 5
+
+        observed_states = []
+
+        def fake_stop_routing(log_cb=print):
+            observed_states.append(("stop_routing", ctrl.get_status()["state"]))
+
+        def failing_reload():
+            observed_states.append(("reload_servers", ctrl.get_status()["state"]))
+            raise RuntimeError("vpngate unreachable")
+
+        with patch("web.backend.controller.check_vpn_status", return_value=False), \
+             patch("web.backend.controller.add_to_blacklist"), \
+             patch("web.backend.controller.default_supervisor.stop_routing", side_effect=fake_stop_routing), \
+             patch("web.backend.controller.clean_old_profiles"), \
+             patch.object(ctrl, "reload_servers", side_effect=failing_reload):
+            ctrl.run_watchdog_step()
+
+        self.assertEqual(
+            observed_states,
+            [("stop_routing", AppState.RECONNECTING), ("reload_servers", AppState.RECONNECTING)],
+        )
+        st = ctrl.get_status()
+        self.assertEqual(st["state"], AppState.DISCONNECTED)
+        self.assertFalse(st["healthy"])
+        self.assertFalse(ctrl._desired_connected)
+        self.assertIn("vpngate unreachable", st["last_error"])
+
+    def test_begin_connect_reconnecting_rejects_superseding_session_and_watchdog_holds_lock(self):
+        ctrl = ConnectionController()
+        with ctrl._lock:
+            ctrl._desired_connected = True
+            ctrl._session_id = 7
+            ctrl._state["state"] = AppState.CONNECTED
+
+        with self.assertRaises(RuntimeError):
+            ctrl.begin_connect(["backup_kr"], "proxy", "msedge.exe", reconnecting=True, expected_session_id=5)
+
+        with ctrl._lock:
+            ctrl._state["state"] = AppState.CONNECTING
+        with self.assertRaises(RuntimeError):
+            ctrl.begin_connect(["backup_kr"], "proxy", "msedge.exe", reconnecting=True)
+
+        # Verify run_watchdog_step holds _lock across session check and begin_connect
+        ctrl2 = ConnectionController()
+        with ctrl2._lock:
+            ctrl2._state["state"] = AppState.CONNECTED
+            ctrl2._state["host"] = "dropped_kr"
+            ctrl2._state["mode"] = "proxy"
+            ctrl2._state["browser"] = "msedge.exe"
+            ctrl2._desired_connected = True
+            ctrl2._session_id = 9
+
+        lock_held_during_begin_connect = []
+        orig_begin_connect = ctrl2.begin_connect
+
+        def spy_begin_connect(*args, **kwargs):
+            res = []
+
+            def try_lock():
+                acquired = ctrl2._lock.acquire(blocking=False)
+                res.append(not acquired)
+                if acquired:
+                    ctrl2._lock.release()
+
+            t = threading.Thread(target=try_lock, daemon=True)
+            t.start()
+            t.join(timeout=1)
+            lock_held_during_begin_connect.extend(res)
+            return orig_begin_connect(*args, **kwargs)
+
+        with patch("web.backend.controller.check_vpn_status", return_value=False), \
+             patch("web.backend.controller.add_to_blacklist"), \
+             patch("web.backend.controller.default_supervisor.stop_routing"), \
+             patch("web.backend.controller.clean_old_profiles"), \
+             patch.object(ctrl2, "reload_servers", return_value=[{"hostname": "backup_kr", "reachable": True}]), \
+             patch("web.backend.controller.load_config", return_value={"blacklist": {}, "last_connected": None}), \
+             patch.object(ctrl2, "begin_connect", side_effect=spy_begin_connect), \
+             patch.object(ctrl2, "_run_connection_task"):
+            ctrl2.run_watchdog_step()
+
+        self.assertEqual(lock_held_during_begin_connect, [True])
+
+    def test_tap_interface_failure_sets_healthy_false(self):
+        ctrl = ConnectionController()
+        sid = ctrl.begin_connect(["kr1"], "proxy", "msedge.exe")
+        with patch("web.backend.controller.ensure_tap_interface", return_value=False):
+            ctrl._run_connection_task(["kr1"], "proxy", "msedge.exe", session_id=sid)
+
+        st = ctrl.get_status()
+        self.assertEqual(st["state"], AppState.DISCONNECTED)
+        self.assertFalse(st["healthy"])
+        self.assertFalse(ctrl._desired_connected)
+        self.assertEqual(st["last_error"], "Card mạng AutoKoreaVPN chưa sẵn sàng.")
+
+    def test_watchdog_skips_cleanup_when_superseded_after_blacklist(self):
+        ctrl = ConnectionController()
+        with ctrl._lock:
+            ctrl._state["state"] = AppState.CONNECTED
+            ctrl._state["host"] = "dropped_kr"
+            ctrl._state["mode"] = "proxy"
+            ctrl._state["browser"] = "msedge.exe"
+            ctrl._desired_connected = True
+            ctrl._session_id = 5
+
+        cleanup_states = []
+
+        def fake_stop_routing(log_cb=print):
+            cleanup_states.append((ctrl._session_id, ctrl._state["state"]))
+
+        def hijack_during_blacklist(host, reason):
+            ctrl.cancel_or_disconnect(async_mode=False)
+            ctrl.begin_connect(["fresh_kr"], "proxy", "msedge.exe")
+
+        with patch("web.backend.controller.check_vpn_status", return_value=False), \
+             patch("web.backend.controller.add_to_blacklist", side_effect=hijack_during_blacklist), \
+             patch("web.backend.controller.default_supervisor.stop_routing", side_effect=fake_stop_routing), \
+             patch("web.backend.controller.clean_old_profiles"):
+            ctrl.run_watchdog_step()
+
+        # Only the explicit cancel_or_disconnect should have triggered stop_routing (while DISCONNECTING),
+        # never the stale watchdog thread after begin_connect started session 7 (CONNECTING).
+        self.assertEqual(cleanup_states, [(6, AppState.DISCONNECTING)])
+        st = ctrl.get_status()
+        self.assertEqual(st["state"], AppState.CONNECTING)
+        self.assertEqual(ctrl._session_id, 7)
+
+
+if __name__ == "__main__":
+    unittest.main()

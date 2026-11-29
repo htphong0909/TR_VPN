@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Auto Korea VPN Manager - Standalone v3.0</title>
+    <link rel="stylesheet" href="style.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+    <div class="app-container">
+        <!-- TOP HEADER -->
+        <header class="app-header">
+            <div class="brand">
+                <div class="logo-badge">🇰🇷</div>
+                <div class="brand-text">
+                    <h1>AUTO KOREA VPN</h1>
+                    <span class="version-tag">v3.0 Standalone Engine</span>
+                </div>
+            </div>
+            <div class="status-widget">
+                <div class="status-indicator">
+                    <span class="status-dot" id="statusDot"></span>
+                    <span class="status-label" id="statusLabel">ĐANG KHỞI TẠO...</span>
+                </div>
+                <div class="ip-badges">
+                    <div class="badge" id="badgeVpnIp">VPN: Chưa kết nối</div>
+                </div>
+            </div>
+        </header>
+
+        <!-- MAIN LAYOUT -->
+        <div class="app-body">
+            <!-- LEFT PANEL: CONTROLS & LOG -->
+            <section class="left-panel">
+                <!-- CONTROLS CARD -->
+                <div class="glass-card control-card">
+                    <h2 class="card-title">BẢNG ĐIỀU KHIỂN</h2>
+                    <div id="statusErrorBanner" class="error-banner" hidden></div>
+                    <div class="action-buttons">
+                        <button class="btn btn-primary" id="btnAutoConnect" onclick="handleAutoConnect()">
+                            <span class="btn-icon">⚡</span> TỰ ĐỘNG KẾT NỐI MÁY CHỦ TỐI ƯU
+                        </button>
+                        <button class="btn btn-danger" id="btnDisconnect" onclick="handleDisconnect()" disabled>
+                            <span class="btn-icon">🛑</span> NGẮT KẾT NỐI AN TOÀN
+                        </button>
+                    </div>
+
+                    <!-- PROXIFIER HOOK SETTINGS -->
+                    <div class="routing-settings">
+                        <label class="switch-container">
+                            <input type="checkbox" id="chkProxyMode" checked onchange="toggleProxyOptions()">
+                            <span class="switch-slider"></span>
+                            <span class="switch-text">Kích hoạt Phân luồng (Proxifier Hook)</span>
+                        </label>
+                        <div class="browser-selector" id="browserOptions">
+                            <span class="sub-label">Trình duyệt tách luồng:</span>
+                            <label class="radio-label"><input type="radio" name="browser" value="msedge.exe" checked> Edge</label>
+                            <label class="radio-label"><input type="radio" name="browser" value="chrome.exe"> Chrome</label>
+                            <label class="radio-label"><input type="radio" name="browser" value="firefox.exe"> Firefox</label>
+                        </div>
+                    </div>
+
+                    <!-- OFFICIAL GAME PORTALS -->
+                    <div class="game-portals">
+                        <h3 class="sub-title">TRUY CẬP CỔNG GAME TALES RUNNER</h3>
+                        <div class="portal-grid">
+                            <button class="btn btn-portal" onclick="launchWebsite('https://tr.rhaon.co.kr/')">
+                                🌐 Trang Chủ Rhaon (tr.rhaon.co.kr)
+                            </button>
+                            <button class="btn btn-portal secondary" onclick="launchWebsite('https://tr.hangame.com/')">
+                                🎮 Trang Chủ Hangame (tr.hangame.com)
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- TERMINAL LOG CARD -->
+                <div class="glass-card terminal-card">
+                    <div class="terminal-header">
+                        <span class="terminal-title">NHẬT KÝ HOẠT ĐỘNG HỆ THỐNG</span>
+                        <button class="btn-clear" onclick="clearLogs()">Xóa log</button>
+                    </div>
+                    <div class="terminal-console" id="consoleOutput"></div>
+                </div>
+            </section>
+
+            <!-- RIGHT PANEL: SERVER LIST -->
+            <section class="right-panel">
+                <div class="glass-card server-card">
+                    <div class="server-header">
+                        <h2 class="card-title">MÁY CHỦ HÀN QUỐC (VPN GATE)</h2>
+                        <button class="btn btn-sm" id="btnReloadServers" onclick="reloadServers()">
+                            🔄 Làm mới
+                        </button>
+                    </div>
+                    <div class="table-container">
+                        <table class="server-table">
+                            <thead>
+                                <tr>
+                                    <th>Điểm</th>
+                                    <th>Máy Chủ</th>
+                                    <th>Tốc Độ</th>
+                                    <th>Ping</th>
+                                    <th>Phiên</th>
+                                    <th>Hành Động</th>
+                                </tr>
+                            </thead>
+                            <tbody id="serverTableBody">
+                                <tr>
+                                    <td colspan="6" class="loading-cell">Đang tải danh sách máy chủ khả dụng...</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+        </div>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>

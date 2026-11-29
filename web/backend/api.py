@@ -1,0 +1,127 @@
+import asyncio
+from typing import Optional
+from fastapi import APIRouter, BackgroundTasks, HTTPException
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
+
+from core.vpn.blacklist import load_config, remove_from_blacklist
+from web.backend.controller import AppState, ConnectionController, select_auto_connect_hosts
+
+router = APIRouter(prefix="/api")
+controller = ConnectionController()
+
+
+class ConnectRequest(BaseModel):
+    host: Optional[str] = None
+    mode: Optional[str] = "proxy"
+    browser: Optional[str] = "msedge.exe"
+
+
+class LaunchRequest(BaseModel):
+    url: str
+    browser: Optional[str] = "msedge.exe"
+
+
+@router.get("/status")
+def get_status():
+    return controller.get_status()
+
+
+@router.get("/servers")
+def get_servers():
+    return controller.get_servers()
+
+
+@router.post("/servers/reload")
+def reload_servers():
+    return controller.reload_servers()
+
+
+@router.post("/connect")
+def connect_server(req: ConnectRequest, background_tasks: BackgroundTasks):
+    if controller.get_status()["state"] in (
+        AppState.CONNECTING,
+        AppState.CONNECTED,
+        AppState.RECONNECTING,
+        AppState.DISCONNECTING,
+    ):
+        raise HTTPException(status_code=400, detail="Hệ thống đang kết nối hoặc đã kết nối.")
+
+    mode = req.mode or "proxy"
+    browser = req.browser or "msedge.exe"
+    target_host = req.host
+
+    if target_host and str(target_host).strip():
+        hosts_to_try = [str(target_host).strip()]
+    else:
+        servers = controller.get_servers()
+        cfg = load_config()
+        hosts_to_try = select_auto_connect_hosts(
+            servers,
+            last_connected=cfg.get("last_connected"),
+            blacklist=cfg.get("blacklist", {}),
+            limit=4,
+        )
+
+    if not hosts_to_try:
+        raise HTTPException(status_code=400, detail="Không tìm thấy máy chủ khả dụng.")
+
+    try:
+        sid = controller.begin_connect(hosts_to_try, mode, browser)
+    except RuntimeError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    background_tasks.add_task(controller._run_connection_task, hosts_to_try, mode, browser, sid)
+    return {"status": "CONNECTING", "target_hosts": hosts_to_try}
+
+
+@router.post("/disconnect")
+def disconnect_server():
+    cur_status = controller.get_status()["state"]
+    if cur_status in (AppState.CONNECTING, AppState.RECONNECTING):
+        controller.push_log("⚠️ Yêu cầu hủy kết nối từ người dùng.")
+        new_state = controller.cancel_or_disconnect(async_mode=False)
+        return {"status": new_state}
+    new_state = controller.cancel_or_disconnect(async_mode=True)
+    return {"status": new_state}
+
+
+@router.get("/blacklist")
+def get_blacklist():
+    return load_config().get("blacklist", {})
+
+
+@router.delete("/blacklist/{host}")
+def delete_blacklist_item(host: str):
+    remove_from_blacklist(host)
+    controller.push_log(f"✅ Đã gỡ bỏ {host} khỏi danh sách hạn chế.")
+    return {"status": "DELETED", "host": host}
+
+
+@router.post("/launch-website")
+def launch_website(req: LaunchRequest):
+    browser = req.browser or "msedge.exe"
+    try:
+        controller.launch_website(req.url, browser)
+        return {"status": "LAUNCHED", "url": req.url}
+    except (FileNotFoundError, ValueError) as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.get("/logs/stream")
+async def stream_logs():
+    q: asyncio.Queue = asyncio.Queue()
+    controller.subscribe_logs(q)
+
+    async def event_generator():
+        try:
+            yield "data: [Hệ thống] Kết nối luồng log thời gian thực thành công.\n\n"
+            while True:
+                msg = await q.get()
+                yield f"data: {msg}\n\n"
+        except asyncio.CancelledError:
+            pass
+        finally:
+            controller.unsubscribe_logs(q)
+
+    return StreamingResponse(event_generator(), media_type="text/event-stream")
