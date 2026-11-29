@@ -4,8 +4,6 @@ import time
 import ctypes
 import tempfile
 import atexit
-import requests
-import webview
 
 # Đảm bảo bảng mã UTF-8 trên console Windows
 if sys.platform == "win32":
@@ -15,25 +13,24 @@ if sys.platform == "win32":
     except Exception:
         pass
 
-from core.common import add_defender_exclusion
-from core.vpn.adapter import ensure_tap_interface
-from core.vpn.openvpn import clean_old_profiles
-from core.routing.proxy import ensure_3proxy_ready
-from core.routing.supervisor import default_supervisor
-from web.backend.api import controller
-from web.backend.server import start_server_in_thread
+from core.updater.runner import run_startup_gate
+from core.updater.splash import WinFormsSplash
 
 PORT = 18080
 SERVER_URL = f"http://127.0.0.1:{PORT}"
 
+
 def emergency_cleanup():
+    """Stop active routing and clean temporary OpenVPN profiles using lazy imports."""
     try:
+        from core.routing.supervisor import default_supervisor
+        from core.vpn.openvpn import clean_old_profiles
+
         default_supervisor.stop_routing(lambda m: None)
         clean_old_profiles(lambda m: None)
     except Exception:
         pass
 
-atexit.register(emergency_cleanup)
 
 def check_single_instance():
     mutex_name = "AutoKoreaVPN_Standalone_v3_Mutex"
@@ -47,11 +44,33 @@ def check_single_instance():
         return False
     return True
 
+
 def main():
     # 1. Yêu cầu quyền Administrator
     if not ctypes.windll.shell32.IsUserAnAdmin():
         ctypes.windll.user32.MessageBoxW(0, "Ứng dụng yêu cầu quyền Administrator để cấu hình mạng.", "Yêu cầu quyền hạn", 16)
         sys.exit(0)
+
+    # 2. Kiểm tra toàn vẹn file + Auto-Update trước khi nạp giao diện/VPN
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    gate_res = run_startup_gate(
+        base_dir,
+        argv=sys.argv[1:],
+        splash=WinFormsSplash(),
+        on_before_swap=emergency_cleanup,
+    )
+    if gate_res.should_exit:
+        sys.exit(gate_res.exit_code)
+
+    import requests
+    import webview
+    from core.common import add_defender_exclusion
+    from core.vpn.adapter import ensure_tap_interface
+    from core.routing.proxy import ensure_3proxy_ready
+    from web.backend.api import controller
+    from web.backend.server import start_server_in_thread
+
+    atexit.register(emergency_cleanup)
 
     # Tự động đăng ký ngoại lệ Windows Defender và khôi phục 3proxy nếu thiếu
     try:
@@ -60,21 +79,21 @@ def main():
     except Exception:
         pass
 
-    # 2. Kiểm tra Single Instance
+    # 3. Kiểm tra Single Instance
     if not check_single_instance():
         sys.exit(0)
 
-    # 3. Đăng ký App ID cho Taskbar Windows
+    # 4. Đăng ký App ID cho Taskbar Windows
     try:
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('autokoreavpn.standalone.v3')
     except Exception:
         pass
 
-    # 4. Khởi chạy FastAPI Backend Server trong luồng nền
+    # 5. Khởi chạy FastAPI Backend Server trong luồng nền
     emergency_cleanup()
     server, server_thread = start_server_in_thread(port=PORT)
 
-    # 5. Đợi Backend sẵn sàng
+    # 6. Đợi Backend sẵn sàng
     for _ in range(30):
         try:
             r = requests.get(f"{SERVER_URL}/api/status", timeout=0.5)
@@ -89,7 +108,7 @@ def main():
         pass
     controller.start_watchdog()
 
-    # 6. Khởi tạo Cửa Sổ Desktop Native Độc Lập bằng PyWebView
+    # 7. Khởi tạo Cửa Sổ Desktop Native Độc Lập bằng PyWebView
     storage_dir = os.path.join(tempfile.gettempdir(), "AutoKoreaVPN_WebViewData")
     os.makedirs(storage_dir, exist_ok=True)
 
@@ -111,6 +130,7 @@ def main():
             emergency_cleanup()
             server.should_exit = True
             os._exit(0)
+
 
 if __name__ == "__main__":
     main()

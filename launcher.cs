@@ -1,21 +1,29 @@
 using System;
 using System.IO;
 using System.Diagnostics;
+using System.Text;
 using System.Windows.Forms;
 
 namespace AutoKoreaVPNLauncher
 {
     static class Program
     {
+        static string QuoteArg(string arg)
+        {
+            if (string.IsNullOrEmpty(arg)) return "\"\"";
+            if (arg.IndexOfAny(new char[] { ' ', '\t', '"' }) < 0) return arg;
+            return "\"" + arg.Replace("\"", "\\\"") + "\"";
+        }
+
         [STAThread]
-        static void Main()
+        static void Main(string[] args)
         {
             string baseDir = AppDomain.CurrentDomain.BaseDirectory;
-            
+
             // 1. Kiem tra neu file .exe nam ngay trong thu muc AUTO_VPN
             string localMainApp = Path.Combine(baseDir, "main_app.py");
             string localPythonw = Path.Combine(baseDir, "runtime", "pythonw.exe");
-            
+
             // 2. Kiem tra neu file .exe nam ngoai thu muc AUTO_VPN
             string subDir = Path.Combine(baseDir, "AUTO_VPN");
             string subMainApp = Path.Combine(subDir, "main_app.py");
@@ -70,11 +78,35 @@ namespace AutoKoreaVPNLauncher
                 return;
             }
 
+            string updaterInit = Path.Combine(targetDir, "core", "updater", "__init__.py");
+            if (!File.Exists(updaterInit))
+            {
+                MessageBox.Show(
+                    "Thieu tep he thong bat buoc: core\\updater\\__init__.py.\n\n" +
+                    "Vui long khoi phuc hoac tai lai ban cai dat day du tu GitHub TR_VPN.",
+                    "Auto Korea VPN - Thieu thanh phan cap nhat",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error
+                );
+                return;
+            }
+
+            StringBuilder argBuilder = new StringBuilder();
+            argBuilder.Append(QuoteArg(scriptPath));
+            if (args != null)
+            {
+                foreach (string arg in args)
+                {
+                    argBuilder.Append(" ");
+                    argBuilder.Append(QuoteArg(arg));
+                }
+            }
+
             try
             {
                 ProcessStartInfo psi = new ProcessStartInfo();
                 psi.FileName = pythonExe;
-                psi.Arguments = "\"" + scriptPath + "\"";
+                psi.Arguments = argBuilder.ToString();
                 psi.WorkingDirectory = targetDir;
                 psi.UseShellExecute = true;
                 psi.Verb = "runas"; // Tu dong xin quyen Administrator (UAC)

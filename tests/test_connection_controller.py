@@ -334,6 +334,8 @@ class TestConnectionController(unittest.TestCase):
 
     def test_main_app_initializes_tap_and_watchdog_lifecycle(self):
         import main_app
+        from core.updater.runner import StartupResult
+        from web.backend import api as web_api
 
         class FakeResp:
             status_code = 200
@@ -342,22 +344,25 @@ class TestConnectionController(unittest.TestCase):
             should_exit = False
 
         with patch("main_app.ctypes.windll.shell32.IsUserAnAdmin", return_value=1), \
+             patch("main_app.WinFormsSplash"), \
+             patch("main_app.run_startup_gate", return_value=StartupResult(proceed=True)), \
+             patch("main_app.atexit.register"), \
              patch("main_app.ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID"), \
-             patch("main_app.add_defender_exclusion"), \
-             patch("main_app.ensure_3proxy_ready"), \
+             patch("core.common.add_defender_exclusion"), \
+             patch("core.routing.proxy.ensure_3proxy_ready"), \
              patch("main_app.check_single_instance", return_value=True), \
              patch("main_app.emergency_cleanup"), \
-             patch("main_app.start_server_in_thread", return_value=(FakeServer(), None)), \
-             patch("main_app.requests.get", return_value=FakeResp()), \
-             patch("main_app.ensure_tap_interface") as mock_tap, \
-             patch.object(main_app.controller, "start_watchdog") as mock_start_wd, \
-             patch.object(main_app.controller, "stop_watchdog") as mock_stop_wd, \
-             patch("main_app.webview.create_window"), \
-             patch("main_app.webview.start"), \
+             patch("web.backend.server.start_server_in_thread", return_value=(FakeServer(), None)), \
+             patch("requests.get", return_value=FakeResp()), \
+             patch("core.vpn.adapter.ensure_tap_interface") as mock_tap, \
+             patch.object(web_api.controller, "start_watchdog") as mock_start_wd, \
+             patch.object(web_api.controller, "stop_watchdog") as mock_stop_wd, \
+             patch("webview.create_window"), \
+             patch("webview.start"), \
              patch("main_app.os._exit") as mock_exit:
             main_app.main()
 
-        mock_tap.assert_called_once_with(main_app.controller.push_log)
+        mock_tap.assert_called_once_with(web_api.controller.push_log)
         mock_start_wd.assert_called_once()
         mock_stop_wd.assert_called_once()
         mock_exit.assert_called_once_with(0)
