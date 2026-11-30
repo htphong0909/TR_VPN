@@ -285,6 +285,50 @@ vm.runInContext(appCode, sandbox);
                 bad = self.client.put("/api/preferences", json={"browser": "invalid.exe"})
                 self.assertEqual(bad.status_code, 400)
 
+    def test_preferences_put_rejected_while_connection_active(self):
+        import tempfile
+        from unittest.mock import patch
+        from core.vpn import blacklist
+        from web.backend import api as web_api
+        from web.backend.controller import AppState
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_path = os.path.join(tmp, "config.json")
+            with patch.object(blacklist, "CONFIG_FILE", cfg_path):
+                initial = self.client.put(
+                    "/api/preferences",
+                    json={"browser": "chrome.exe", "mode": "proxy"},
+                )
+                self.assertEqual(initial.status_code, 200)
+
+                for state in (
+                    AppState.CONNECTING,
+                    AppState.CONNECTED,
+                    AppState.RECONNECTING,
+                    AppState.DISCONNECTING,
+                ):
+                    with patch.object(web_api.controller, "get_status", return_value={"state": state}):
+                        blocked = self.client.put(
+                            "/api/preferences",
+                            json={"browser": "firefox.exe", "mode": "global"},
+                        )
+                        self.assertEqual(blocked.status_code, 409, f"Expected 409 in state {state}")
+                        get_resp = self.client.get("/api/preferences")
+                        self.assertEqual(get_resp.status_code, 200)
+                        self.assertEqual(get_resp.json(), {"browser": "chrome.exe", "mode": "proxy"})
+
+                with patch.object(
+                    web_api.controller,
+                    "get_status",
+                    return_value={"state": AppState.DISCONNECTED},
+                ):
+                    unlocked = self.client.put(
+                        "/api/preferences",
+                        json={"browser": "firefox.exe", "mode": "global"},
+                    )
+                self.assertEqual(unlocked.status_code, 200)
+                self.assertEqual(unlocked.json(), {"browser": "firefox.exe", "mode": "global"})
+
     def test_window_action_endpoints_invoke_registered_callbacks(self):
         from unittest.mock import MagicMock
         from web.backend import api as web_api
@@ -689,6 +733,202 @@ vm.runInContext(appCode, sandbox);
         self.assertEqual(out["tNull"], {"text": "--", "width": "0%"})
         self.assertEqual(out["tDown"], {"text": "Timeout", "width": "0%"})
         self.assertEqual(out["tZero"], {"text": "0 ms", "width": "100%"})
+
+    def test_frontend_routing_controls_locked_when_connection_active(self):
+        import json
+        import re
+        import shutil
+        import subprocess
+
+        html_resp = self.client.get("/")
+        self.assertEqual(html_resp.status_code, 200)
+        self.assertRegex(html_resp.text, r'id=["\']routingSettings["\']')
+        self.assertRegex(html_resp.text, r'id=["\']routingLockBadge["\']')
+
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is not available")
+
+        app_js = self.client.get("/app.js").text
+        driver = r"""
+const vm = require("vm");
+const appCode = process.argv[1];
+function makeNode(tag) {
+    return {
+        tag,
+        colSpan: 1,
+        className: "",
+        style: {},
+        hidden: false,
+        disabled: false,
+        checked: false,
+        value: "",
+        dataset: {},
+        _text: "",
+        children: [],
+        _listeners: {},
+        classList: {
+            _set: new Set(),
+            add(c) { this._set.add(c); },
+            remove(c) { this._set.delete(c); },
+            toggle(c, force) { force ? this._set.add(c) : this._set.delete(c); },
+            contains(c) { return this._set.has(c); },
+        },
+        get textContent() { return this._text + this.children.map(c => c.textContent).join(""); },
+        set textContent(v) { this._text = String(v); this.children = []; },
+        appendChild(c) { this.children.push(c); },
+        addEventListener(ev, fn) { (this._listeners[ev] = this._listeners[ev] || []).push(fn); },
+        querySelectorAll(sel) {
+            return sel === "input" ? this.children.flatMap(c => c.tag === "input" ? [c] : c.querySelectorAll("input")) : [];
+        },
+    };
+}
+
+const chkProxyMode = makeNode("input");
+chkProxyMode.checked = true;
+const radios = ["msedge.exe", "chrome.exe", "firefox.exe"].map((v, idx) => {
+    const r = makeNode("input");
+    r.value = v;
+    r.checked = idx === 0;
+    return r;
+});
+const browserOptions = makeNode("div");
+radios.forEach((r) => browserOptions.appendChild(r));
+const routingSettings = makeNode("div");
+const routingLockBadge = makeNode("span");
+routingLockBadge.hidden = true;
+const btnDisconnectLabel = makeNode("span");
+const btnDisconnect = makeNode("button");
+btnDisconnect.appendChild(makeNode("svg"));
+btnDisconnect.appendChild(btnDisconnectLabel);
+
+const elements = {
+    routingSettings,
+    routingLockBadge,
+    chkProxyMode,
+    browserOptions,
+    footerBrowserLabel: makeNode("span"),
+    statusDot: makeNode("span"),
+    statusLabel: makeNode("span"),
+    btnAutoConnect: makeNode("button"),
+    btnDisconnect,
+    btnDisconnectLabel,
+    badgeVpnIp: makeNode("span"),
+    statusErrorBanner: makeNode("div"),
+};
+
+const putCalls = [];
+const sandbox = {
+    console,
+    setTimeout,
+    setInterval: () => 0,
+    alert: () => {},
+    EventSource: function() { return {}; },
+    document: {
+        addEventListener: () => {},
+        getElementById: (id) => elements[id] || null,
+        createElement: makeNode,
+        querySelector: (sel) => sel.includes("browser") ? radios.find(r => r.checked) || null : null,
+        querySelectorAll: (sel) => sel.includes("browser") ? radios : [],
+    },
+    fetch: async (url, opts) => {
+        if (url.endsWith("/api/preferences") && opts && opts.method === "PUT") {
+            putCalls.push(JSON.parse(opts.body));
+        }
+        return { ok: true, json: async () => ({ status: "CONNECTING" }) };
+    },
+};
+vm.createContext(sandbox);
+vm.runInContext(appCode, sandbox);
+sandbox.bindUIEvents();
+(async () => {
+    const activeSnapshots = [];
+    for (const st of ["CONNECTING", "CONNECTED", "RECONNECTING", "DISCONNECTING"]) {
+        sandbox.updateUIState({
+            state: st,
+            host: "kr1",
+            vpn_ip: "10.0.0.2",
+            healthy: true,
+            mode: "proxy",
+            browser: "chrome.exe",
+        });
+        activeSnapshots.push({
+            state: st,
+            chkDisabled: chkProxyMode.disabled,
+            radiosDisabled: radios.every(r => r.disabled),
+            isLockedClass: routingSettings.classList.contains("is-locked"),
+            badgeVisible: routingLockBadge.hidden === false,
+            chromeChecked: radios[1].checked,
+            footer: elements.footerBrowserLabel.textContent,
+        });
+    }
+
+    // Attempted preference save / change events while CONNECTED must be ignored cleanly
+    await sandbox.savePreferences();
+    (chkProxyMode._listeners.change || []).forEach(fn => fn());
+    (radios[2]._listeners.change || []).forEach(fn => fn());
+
+    // Unlocking back to DISCONNECTED in proxy mode re-enables both switch & radios
+    sandbox.updateUIState({ state: "DISCONNECTED", host: null, mode: "proxy", browser: "chrome.exe" });
+    const unlockedProxy = {
+        chkDisabled: chkProxyMode.disabled,
+        radiosDisabled: radios.some(r => r.disabled),
+        isLockedClass: routingSettings.classList.contains("is-locked"),
+        badgeHidden: routingLockBadge.hidden === true,
+    };
+
+    // Returning to DISCONNECTED while global mode stays selected keeps browser radios disabled, switch enabled
+    sandbox.updateUIState({ state: "CONNECTED", host: "kr1", mode: "global", browser: "firefox.exe" });
+    sandbox.updateUIState({ state: "DISCONNECTED", host: null });
+    const unlockedGlobal = {
+        chkChecked: chkProxyMode.checked,
+        chkDisabled: chkProxyMode.disabled,
+        radiosDisabled: radios.every(r => r.disabled),
+        isLockedClass: routingSettings.classList.contains("is-locked"),
+    };
+
+    // Clicking handleAutoConnect when /api/connect succeeds locks controls immediately
+    chkProxyMode.checked = true;
+    sandbox.syncRoutingControls(false);
+    await sandbox.handleAutoConnect();
+    const afterConnectClick = {
+        chkDisabled: chkProxyMode.disabled,
+        radiosDisabled: radios.every(r => r.disabled),
+        isLockedClass: routingSettings.classList.contains("is-locked"),
+    };
+
+    console.log(JSON.stringify({
+        activeSnapshots,
+        putCountWhileLocked: putCalls.length,
+        unlockedProxy,
+        unlockedGlobal,
+        afterConnectClick,
+    }));
+})();
+"""
+        proc = subprocess.run([node, "-e", driver, app_js], capture_output=True, text=True, check=True, timeout=10)
+        out = json.loads(proc.stdout.strip())
+        for snap in out["activeSnapshots"]:
+            st = snap["state"]
+            self.assertTrue(snap["chkDisabled"], f"#chkProxyMode not disabled in {st}")
+            self.assertTrue(snap["radiosDisabled"], f"radios not disabled in {st}")
+            self.assertTrue(snap["isLockedClass"], f".is-locked missing in {st}")
+            self.assertTrue(snap["badgeVisible"], f"#routingLockBadge hidden in {st}")
+            self.assertTrue(snap["chromeChecked"], f"browser not synced to chrome in {st}")
+            self.assertEqual(snap["footer"], "Chrome")
+        self.assertEqual(out["putCountWhileLocked"], 0)
+        self.assertEqual(
+            out["unlockedProxy"],
+            {"chkDisabled": False, "radiosDisabled": False, "isLockedClass": False, "badgeHidden": True},
+        )
+        self.assertEqual(
+            out["unlockedGlobal"],
+            {"chkChecked": False, "chkDisabled": False, "radiosDisabled": True, "isLockedClass": False},
+        )
+        self.assertEqual(
+            out["afterConnectClick"],
+            {"chkDisabled": True, "radiosDisabled": True, "isLockedClass": True},
+        )
 
 if __name__ == "__main__":
     unittest.main()

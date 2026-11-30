@@ -50,6 +50,7 @@ function bindUIEvents() {
     const chkProxy = document.getElementById("chkProxyMode");
     if (chkProxy) {
         chkProxy.addEventListener("change", () => {
+            if (isConnectionActive()) return;
             toggleProxyOptions();
             savePreferences();
         });
@@ -57,6 +58,7 @@ function bindUIEvents() {
 
     document.querySelectorAll('input[name="browser"]').forEach((radio) => {
         radio.addEventListener("change", () => {
+            if (isConnectionActive()) return;
             updateBrowserFooterLabel();
             savePreferences();
         });
@@ -107,23 +109,19 @@ async function loadPreferences() {
         const resp = await fetch(`${API_BASE}/api/preferences`);
         if (!resp.ok) return;
         const prefs = await resp.json();
-        const chkProxy = document.getElementById("chkProxyMode");
-        if (chkProxy && prefs.mode) {
-            chkProxy.checked = prefs.mode !== "global";
+        if (isConnectionActive()) {
+            syncRoutingControls(true);
+            return;
         }
-        if (prefs.browser) {
-            document.querySelectorAll('input[name="browser"]').forEach((r) => {
-                r.checked = r.value === prefs.browser;
-            });
-        }
-        toggleProxyOptions();
-        updateBrowserFooterLabel();
+        applySelectedPreferences(prefs);
+        syncRoutingControls(false);
     } catch (e) {
         console.error("Load preferences failed:", e);
     }
 }
 
 async function savePreferences() {
+    if (isConnectionActive()) return;
     const { mode, browser } = getSelectedOptions();
     updateBrowserFooterLabel();
     try {
@@ -309,6 +307,12 @@ function updateUIState(data) {
         badgeVpn.style.color = "#0369a1";
     }
 
+    const locked = isConnectionActive(data.state);
+    if (locked) {
+        applySelectedPreferences(data);
+    }
+    syncRoutingControls(locked);
+
     updateTelemetryCard(data);
 }
 
@@ -443,6 +447,17 @@ function renderServerTable(servers) {
 }
 
 // Actions
+const ACTIVE_CONNECTION_STATES = new Set([
+    "CONNECTING",
+    "CONNECTED",
+    "RECONNECTING",
+    "DISCONNECTING",
+]);
+
+function isConnectionActive(state = currentState) {
+    return ACTIVE_CONNECTION_STATES.has(state);
+}
+
 function getSelectedOptions() {
     const chk = document.getElementById("chkProxyMode");
     const isProxy = chk ? chk.checked : true;
@@ -452,39 +467,71 @@ function getSelectedOptions() {
     return { mode, browser };
 }
 
-function toggleProxyOptions() {
+function applySelectedPreferences(prefs) {
+    if (!prefs) return;
+    const chkProxy = document.getElementById("chkProxyMode");
+    if (chkProxy && prefs.mode) {
+        chkProxy.checked = prefs.mode !== "global";
+    }
+    if (prefs.browser) {
+        document.querySelectorAll('input[name="browser"]').forEach((r) => {
+            r.checked = r.value === prefs.browser;
+        });
+    }
+    updateBrowserFooterLabel();
+}
+
+function syncRoutingControls(locked = isConnectionActive(currentState)) {
     const chk = document.getElementById("chkProxyMode");
     const isProxy = chk ? chk.checked : true;
+    const isLocked = Boolean(locked);
+    if (chk) chk.disabled = isLocked;
+
+    const container = document.getElementById("routingSettings")
+        || (chk && chk.closest ? chk.closest(".routing-settings") : null);
+    if (container && container.classList) {
+        container.classList.toggle("is-locked", isLocked);
+    }
+
+    const lockBadge = document.getElementById("routingLockBadge");
+    if (lockBadge) lockBadge.hidden = !isLocked;
+
     const options = document.getElementById("browserOptions");
     if (!options) return;
-    options.style.opacity = isProxy ? "1" : "0.45";
-    options.querySelectorAll("input").forEach((i) => { i.disabled = !isProxy; });
+    options.style.opacity = isLocked ? "0.62" : (isProxy ? "1" : "0.45");
+    options.querySelectorAll("input").forEach((i) => {
+        i.disabled = isLocked || !isProxy;
+    });
+}
+
+function toggleProxyOptions() {
+    syncRoutingControls();
+}
+
+async function startConnection(host = null) {
+    const { mode, browser } = getSelectedOptions();
+    const body = host ? { host, mode, browser } : { mode, browser };
+    try {
+        const resp = await fetch(`${API_BASE}/api/connect`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+        });
+        if (resp && resp.ok) {
+            currentState = "CONNECTING";
+            syncRoutingControls(true);
+        }
+    } catch (e) {
+        alert("Lỗi gửi yêu cầu kết nối: " + e.message);
+    }
 }
 
 async function handleAutoConnect() {
-    const { mode, browser } = getSelectedOptions();
-    try {
-        await fetch(`${API_BASE}/api/connect`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ mode, browser }),
-        });
-    } catch (e) {
-        alert("Lỗi gửi yêu cầu kết nối: " + e.message);
-    }
+    return startConnection(null);
 }
 
 async function handleManualConnect(host) {
-    const { mode, browser } = getSelectedOptions();
-    try {
-        await fetch(`${API_BASE}/api/connect`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ host, mode, browser }),
-        });
-    } catch (e) {
-        alert("Lỗi gửi yêu cầu kết nối: " + e.message);
-    }
+    return startConnection(host);
 }
 
 async function handleDisconnect() {

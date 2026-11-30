@@ -25,6 +25,12 @@ from core.vpn.blacklist import (
 from web.backend.controller import AppState, ConnectionController, select_auto_connect_hosts
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ACTIVE_CONNECTION_STATES = (
+    AppState.CONNECTING,
+    AppState.CONNECTED,
+    AppState.RECONNECTING,
+    AppState.DISCONNECTING,
+)
 
 router = APIRouter(prefix="/api")
 controller = ConnectionController()
@@ -88,12 +94,7 @@ def reload_servers():
 
 @router.post("/connect")
 def connect_server(req: ConnectRequest, background_tasks: BackgroundTasks):
-    if controller.get_status()["state"] in (
-        AppState.CONNECTING,
-        AppState.CONNECTED,
-        AppState.RECONNECTING,
-        AppState.DISCONNECTING,
-    ):
+    if controller.get_status()["state"] in ACTIVE_CONNECTION_STATES:
         raise HTTPException(status_code=400, detail="Hệ thống đang kết nối hoặc đã kết nối.")
 
     mode = req.mode or "proxy"
@@ -172,6 +173,11 @@ def api_get_preferences():
 
 @router.put("/preferences")
 def api_update_preferences(req: PreferencesRequest):
+    if controller.get_status()["state"] in ACTIVE_CONNECTION_STATES:
+        raise HTTPException(
+            status_code=409,
+            detail="Không thể thay đổi phân luồng hoặc trình duyệt khi đang kết nối VPN.",
+        )
     try:
         return update_preferences(browser=req.browser, mode=req.mode)
     except ValueError as e:
