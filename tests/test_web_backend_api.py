@@ -257,5 +257,117 @@ vm.runInContext(appCode, sandbox);
         self.assertIn("Lỗi tải danh sách máy chủ", out["afterReload"])
         self.assertNotIn("Đang tải", out["afterReload"])
 
+    def test_preferences_endpoints_get_put_and_validation(self):
+        import json
+        import tempfile
+        from unittest.mock import patch
+        from core.vpn import blacklist
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_path = os.path.join(tmp, "config.json")
+            with patch.object(blacklist, "CONFIG_FILE", cfg_path):
+                r1 = self.client.get("/api/preferences")
+                self.assertEqual(r1.status_code, 200)
+                self.assertEqual(r1.json(), {"browser": "msedge.exe", "mode": "proxy"})
+
+                r2 = self.client.put("/api/preferences", json={"browser": "chrome.exe", "mode": "global"})
+                self.assertEqual(r2.status_code, 200)
+                self.assertEqual(r2.json(), {"browser": "chrome.exe", "mode": "global"})
+
+                r3 = self.client.get("/api/preferences")
+                self.assertEqual(r3.status_code, 200)
+                self.assertEqual(r3.json(), {"browser": "chrome.exe", "mode": "global"})
+
+                with open(cfg_path, "r", encoding="utf-8") as f:
+                    on_disk = json.load(f)
+                self.assertEqual(on_disk["preferences"], {"browser": "chrome.exe", "mode": "global"})
+
+                bad = self.client.put("/api/preferences", json={"browser": "invalid.exe"})
+                self.assertEqual(bad.status_code, 400)
+
+    def test_window_action_endpoints_invoke_registered_callbacks(self):
+        from unittest.mock import MagicMock
+        from web.backend import api as web_api
+
+        show_cb = MagicMock()
+        hide_cb = MagicMock()
+        min_cb = MagicMock()
+        dispose_cb = MagicMock()
+
+        orig = dict(web_api._window_actions)
+        web_api.register_window_actions(
+            show_cb=show_cb,
+            hide_cb=hide_cb,
+            minimize_cb=min_cb,
+            dispose_tray_cb=dispose_cb,
+        )
+        try:
+            self.assertEqual(self.client.post("/api/window/show").status_code, 200)
+            self.assertEqual(self.client.post("/api/window/hide").status_code, 200)
+            self.assertEqual(self.client.post("/api/window/minimize").status_code, 200)
+            show_cb.assert_called_once()
+            hide_cb.assert_called_once()
+            min_cb.assert_called_once()
+        finally:
+            web_api._window_actions.update(orig)
+
+    def test_connect_syncs_valid_preferences(self):
+        import tempfile
+        from unittest.mock import patch
+        from core.vpn import blacklist
+        from web.backend import api as web_api
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_path = os.path.join(tmp, "config.json")
+            with patch.object(blacklist, "CONFIG_FILE", cfg_path), \
+                 patch.object(web_api.controller, "get_status", return_value={"state": "DISCONNECTED"}), \
+                 patch.object(web_api.controller, "begin_connect", return_value="sid-1"), \
+                 patch.object(web_api.controller, "_run_connection_task"):
+                resp = self.client.post(
+                    "/api/connect",
+                    json={"host": "1.2.3.4", "mode": "global", "browser": "firefox.exe"},
+                )
+            self.assertEqual(resp.status_code, 200)
+            with patch.object(blacklist, "CONFIG_FILE", cfg_path):
+                self.assertEqual(
+                    blacklist.get_preferences(),
+                    {"browser": "firefox.exe", "mode": "global"},
+                )
+
+    def test_update_check_before_swap_disposes_tray(self):
+        from unittest.mock import MagicMock, patch
+        from core.updater.runner import StartupResult
+        from web.backend import api as web_api
+
+        dispose_cb = MagicMock()
+        orig = dict(web_api._window_actions)
+        web_api.register_window_actions(dispose_tray_cb=dispose_cb)
+        try:
+            def _invoke_before_swap(*args, **kwargs):
+                cb = kwargs.get("on_before_swap")
+                if cb is not None:
+                    cb()
+
+            dummy_staged = object()
+            with patch("web.backend.api.time.sleep"), \
+                 patch.object(web_api.controller, "get_status", return_value={"state": "DISCONNECTED"}), \
+                 patch.object(web_api.controller, "cancel_or_disconnect") as mock_disconnect, \
+                 patch(
+                     "web.backend.api.run_startup_gate",
+                     return_value=StartupResult(
+                         proceed=True,
+                         status="update_staged",
+                         staged_commit="abc1234",
+                         staged_update=dummy_staged,
+                     ),
+                 ), \
+                 patch("web.backend.api.trigger_staged_swap", side_effect=_invoke_before_swap):
+                resp = self.client.post("/api/update/check")
+            self.assertEqual(resp.status_code, 200)
+            mock_disconnect.assert_called_once_with(async_mode=False)
+            dispose_cb.assert_called_once()
+        finally:
+            web_api._window_actions.update(orig)
+
 if __name__ == "__main__":
     unittest.main()

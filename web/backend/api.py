@@ -14,13 +14,50 @@ from core.updater.state import (
     save_update_state,
     set_failed_cooldown,
 )
-from core.vpn.blacklist import load_config, remove_from_blacklist
+from core.vpn.blacklist import (
+    SUPPORTED_BROWSERS,
+    SUPPORTED_MODES,
+    get_preferences,
+    load_config,
+    remove_from_blacklist,
+    update_preferences,
+)
 from web.backend.controller import AppState, ConnectionController, select_auto_connect_hosts
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 router = APIRouter(prefix="/api")
 controller = ConnectionController()
+
+
+def _noop():
+    return None
+
+
+_window_actions = {
+    "show": _noop,
+    "hide": _noop,
+    "minimize": _noop,
+    "dispose_tray": _noop,
+}
+
+
+def register_window_actions(
+    show_cb=None,
+    hide_cb=None,
+    minimize_cb=None,
+    dispose_tray_cb=None,
+) -> None:
+    """Register native desktop window and tray callbacks for HTTP routes."""
+    _window_actions["show"] = show_cb or _noop
+    _window_actions["hide"] = hide_cb or _noop
+    _window_actions["minimize"] = minimize_cb or _noop
+    _window_actions["dispose_tray"] = dispose_tray_cb or _noop
+
+
+class PreferencesRequest(BaseModel):
+    browser: Optional[str] = None
+    mode: Optional[str] = None
 
 
 class ConnectRequest(BaseModel):
@@ -61,6 +98,14 @@ def connect_server(req: ConnectRequest, background_tasks: BackgroundTasks):
 
     mode = req.mode or "proxy"
     browser = req.browser or "msedge.exe"
+    if browser in SUPPORTED_BROWSERS or mode in SUPPORTED_MODES:
+        try:
+            update_preferences(
+                browser=browser if browser in SUPPORTED_BROWSERS else None,
+                mode=mode if mode in SUPPORTED_MODES else None,
+            )
+        except Exception:
+            pass
     target_host = req.host
 
     if target_host and str(target_host).strip():
@@ -120,6 +165,37 @@ def launch_website(req: LaunchRequest):
         raise HTTPException(status_code=400, detail=str(e))
 
 
+@router.get("/preferences")
+def api_get_preferences():
+    return get_preferences()
+
+
+@router.put("/preferences")
+def api_update_preferences(req: PreferencesRequest):
+    try:
+        return update_preferences(browser=req.browser, mode=req.mode)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/window/show")
+def window_show():
+    _window_actions["show"]()
+    return {"status": "OK"}
+
+
+@router.post("/window/hide")
+def window_hide():
+    _window_actions["hide"]()
+    return {"status": "OK"}
+
+
+@router.post("/window/minimize")
+def window_minimize():
+    _window_actions["minimize"]()
+    return {"status": "OK"}
+
+
 @router.get("/logs/stream")
 async def stream_logs():
     q: asyncio.Queue = asyncio.Queue()
@@ -171,11 +247,15 @@ def check_for_updates(background_tasks: BackgroundTasks):
         def _delayed_swap():
             time.sleep(0.35)
             try:
+                def _before_swap():
+                    controller.cancel_or_disconnect(async_mode=False)
+                    _window_actions["dispose_tray"]()
+
                 trigger_staged_swap(
                     BASE_DIR,
                     res.staged_update,
                     manifest,
-                    on_before_swap=lambda: controller.cancel_or_disconnect(async_mode=False),
+                    on_before_swap=_before_swap,
                 )
             except Exception as e:
                 controller.push_log(f"❌ Lỗi áp dụng cập nhật: {e}")
