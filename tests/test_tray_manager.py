@@ -115,6 +115,81 @@ class TestTrayManager(unittest.TestCase):
         mgr.force_exit = True
         self.assertFalse(mgr.attach_winforms_tray())
 
+    def test_invoke_on_ui_thread_requires_live_form_and_never_falls_back_when_required(self):
+        from webview.platforms import winforms as wv_winforms
+
+        class FakeWindow:
+            def __init__(self, uid):
+                self.uid = uid
+
+        class FakeForm:
+            def __init__(self, *, disposed=False, invoke_required=True, invoke_error=None):
+                self.IsDisposed = disposed
+                self.InvokeRequired = invoke_required
+                self._invoke_error = invoke_error
+                self.invoke_calls = []
+
+            def Invoke(self, delegate):
+                if self._invoke_error is not None:
+                    raise self._invoke_error
+                self.invoke_calls.append(delegate)
+
+        def make_mgr(uid):
+            return WindowTrayManager(
+                window=FakeWindow(uid),
+                icon_path=None,
+                status_provider=lambda: {"state": "DISCONNECTED"},
+                on_disconnect=MagicMock(),
+                on_exit=MagicMock(),
+            )
+
+        # 1. uid is None
+        calls = []
+        mgr_no_uid = make_mgr(None)
+        self.assertIs(mgr_no_uid._invoke_on_ui_thread(lambda: calls.append("called"), require_live_form=True), False)
+        self.assertEqual(calls, [])
+        self.assertIs(mgr_no_uid._invoke_on_ui_thread(lambda: calls.append("fallback"), require_live_form=False), True)
+        self.assertEqual(calls, ["fallback"])
+
+        # 2. BrowserView.instances.get(uid) is None
+        calls.clear()
+        with patch.dict(wv_winforms.BrowserView.instances, {}, clear=True):
+            mgr_missing = make_mgr("missing-uid")
+            self.assertIs(mgr_missing._invoke_on_ui_thread(lambda: calls.append("called"), require_live_form=True), False)
+            self.assertEqual(calls, [])
+            self.assertIs(mgr_missing._invoke_on_ui_thread(lambda: calls.append("fallback"), require_live_form=False), True)
+            self.assertEqual(calls, ["fallback"])
+
+        # 3. form.IsDisposed is True
+        calls.clear()
+        disposed_form = FakeForm(disposed=True)
+        with patch.dict(wv_winforms.BrowserView.instances, {"disposed-uid": disposed_form}, clear=True):
+            mgr_disposed = make_mgr("disposed-uid")
+            self.assertIs(mgr_disposed._invoke_on_ui_thread(lambda: calls.append("called"), require_live_form=True), False)
+            self.assertEqual(calls, [])
+            self.assertEqual(disposed_form.invoke_calls, [])
+            self.assertIs(mgr_disposed._invoke_on_ui_thread(lambda: calls.append("fallback"), require_live_form=False), True)
+            self.assertEqual(calls, ["fallback"])
+
+        # 4. form.Invoke raises
+        calls.clear()
+        broken_form = FakeForm(disposed=False, invoke_required=True, invoke_error=RuntimeError("invoke failed"))
+        with patch.dict(wv_winforms.BrowserView.instances, {"broken-uid": broken_form}, clear=True):
+            mgr_broken = make_mgr("broken-uid")
+            self.assertIs(mgr_broken._invoke_on_ui_thread(lambda: calls.append("called"), require_live_form=True), False)
+            self.assertEqual(calls, [])
+            self.assertIs(mgr_broken._invoke_on_ui_thread(lambda: calls.append("fallback"), require_live_form=False), True)
+            self.assertEqual(calls, ["fallback"])
+
+        # 5. Live non-disposed form marshals via form.Invoke when InvokeRequired=True
+        calls.clear()
+        live_form = FakeForm(disposed=False, invoke_required=True)
+        with patch.dict(wv_winforms.BrowserView.instances, {"live-uid": live_form}, clear=True):
+            mgr_live = make_mgr("live-uid")
+            self.assertIs(mgr_live._invoke_on_ui_thread(lambda: calls.append("direct"), require_live_form=True), True)
+            self.assertEqual(len(live_form.invoke_calls), 1)
+            self.assertEqual(calls, [])
+
     def test_check_single_instance_attempts_loopback_restore_before_messagebox(self):
         import main_app
 

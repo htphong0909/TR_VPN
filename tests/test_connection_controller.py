@@ -304,6 +304,8 @@ class TestConnectionController(unittest.TestCase):
             self.assertEqual(mock_popen.call_args_list[1].args[0], [r"C:\Browser\msedge.exe", "https://tr.hangame.com/"])
 
     def test_api_connect_and_disconnect_lifecycle(self):
+        import tempfile
+        from core.vpn import blacklist
         import web.backend.api as api_mod
 
         orig_controller = api_mod.controller
@@ -314,15 +316,18 @@ class TestConnectionController(unittest.TestCase):
             app = create_app()
             client = TestClient(app)
 
-            with patch("web.backend.api.load_config", return_value={"last_connected": None, "blacklist": {}}), \
-                 patch.object(test_ctrl, "_run_connection_task"):
-                resp = client.post("/api/connect", json={"mode": "proxy", "browser": "msedge.exe"})
-                self.assertEqual(resp.status_code, 200)
-                self.assertEqual(resp.json()["status"], "CONNECTING")
-                self.assertEqual(resp.json()["target_hosts"], ["kr1"])
+            with tempfile.TemporaryDirectory() as tmp:
+                cfg_path = os.path.join(tmp, "config.json")
+                with patch.object(blacklist, "CONFIG_FILE", cfg_path), \
+                     patch("web.backend.api.load_config", return_value={"last_connected": None, "blacklist": {}}), \
+                     patch.object(test_ctrl, "_run_connection_task"):
+                    resp = client.post("/api/connect", json={"mode": "proxy", "browser": "msedge.exe"})
+                    self.assertEqual(resp.status_code, 200)
+                    self.assertEqual(resp.json()["status"], "CONNECTING")
+                    self.assertEqual(resp.json()["target_hosts"], ["kr1"])
 
-                resp2 = client.post("/api/connect", json={"mode": "proxy", "browser": "msedge.exe"})
-                self.assertEqual(resp2.status_code, 400)
+                    resp2 = client.post("/api/connect", json={"mode": "proxy", "browser": "msedge.exe"})
+                    self.assertEqual(resp2.status_code, 400)
 
             with patch("web.backend.controller.default_supervisor.stop_routing"), \
                  patch("web.backend.controller.clean_old_profiles"):
@@ -343,29 +348,34 @@ class TestConnectionController(unittest.TestCase):
         class FakeServer:
             should_exit = False
 
-        with patch("main_app.ctypes.windll.shell32.IsUserAnAdmin", return_value=1), \
-             patch("main_app.WinFormsSplash"), \
-             patch("main_app.run_startup_gate", return_value=StartupResult(proceed=True)), \
-             patch("main_app.atexit.register"), \
-             patch("main_app.ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID"), \
-             patch("core.common.add_defender_exclusion"), \
-             patch("core.routing.proxy.ensure_3proxy_ready"), \
-             patch("main_app.check_single_instance", return_value=True), \
-             patch("main_app.emergency_cleanup"), \
-             patch("web.backend.server.start_server_in_thread", return_value=(FakeServer(), None)), \
-             patch("requests.get", return_value=FakeResp()), \
-             patch("core.vpn.adapter.ensure_tap_interface") as mock_tap, \
-             patch.object(web_api.controller, "start_watchdog") as mock_start_wd, \
-             patch.object(web_api.controller, "stop_watchdog") as mock_stop_wd, \
-             patch("webview.create_window"), \
-             patch("webview.start"), \
-             patch("main_app.os._exit") as mock_exit:
-            main_app.main()
+        orig_actions = dict(web_api._window_actions)
+        try:
+            with patch("main_app.ctypes.windll.shell32.IsUserAnAdmin", return_value=1), \
+                 patch("main_app.WinFormsSplash"), \
+                 patch("main_app.run_startup_gate", return_value=StartupResult(proceed=True)), \
+                 patch("main_app.atexit.register"), \
+                 patch("main_app.ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID"), \
+                 patch("core.common.add_defender_exclusion"), \
+                 patch("core.routing.proxy.ensure_3proxy_ready"), \
+                 patch("main_app.check_single_instance", return_value=True), \
+                 patch("main_app.emergency_cleanup"), \
+                 patch("web.backend.server.start_server_in_thread", return_value=(FakeServer(), None)), \
+                 patch("requests.get", return_value=FakeResp()), \
+                 patch("core.vpn.adapter.ensure_tap_interface") as mock_tap, \
+                 patch.object(web_api.controller, "start_watchdog") as mock_start_wd, \
+                 patch.object(web_api.controller, "stop_watchdog") as mock_stop_wd, \
+                 patch("webview.create_window"), \
+                 patch("webview.start"), \
+                 patch("main_app.os._exit") as mock_exit:
+                main_app.main()
 
-        mock_tap.assert_called_once_with(web_api.controller.push_log)
-        mock_start_wd.assert_called_once()
-        mock_stop_wd.assert_called_once()
-        mock_exit.assert_called_once_with(0)
+            mock_tap.assert_called_once_with(web_api.controller.push_log)
+            mock_start_wd.assert_called_once()
+            mock_stop_wd.assert_called_once()
+            mock_exit.assert_called_once_with(0)
+        finally:
+            web_api._window_actions.clear()
+            web_api._window_actions.update(orig_actions)
 
     def test_main_app_duplicate_instance_does_not_register_emergency_cleanup(self):
         import main_app

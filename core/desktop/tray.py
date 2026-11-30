@@ -100,18 +100,21 @@ class WindowTrayManager:
                 from System import Func, Type
 
                 form = wv_winforms.BrowserView.instances.get(uid)
-                if form is not None:
-                    if form.IsDisposed:
-                        if require_live_form:
-                            return False
-                    else:
-                        if form.InvokeRequired:
-                            form.Invoke(Func[Type](fn))
-                        else:
-                            fn()
+                if form is not None and not form.IsDisposed:
+                    if form.InvokeRequired:
+                        form.Invoke(Func[Type](fn))
                         return True
+                    try:
+                        fn()
+                        return True
+                    except Exception:
+                        return False
         except Exception:
-            pass
+            if require_live_form:
+                return False
+
+        if require_live_form:
+            return False
         try:
             fn()
             return True

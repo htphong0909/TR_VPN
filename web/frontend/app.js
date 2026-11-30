@@ -225,11 +225,17 @@ function updateTelemetryCard(data) {
     }
     if (matched) {
         const spd = Number(matched.speed || 0);
-        const rtt = matched.real_rtt_ms != null ? Number(matched.real_rtt_ms) : Number(matched.ping || 0);
+        const rawRtt = matched.real_rtt_ms != null ? matched.real_rtt_ms : matched.ping;
+        const rtt = rawRtt != null ? Number(rawRtt) : null;
         if (speedVal) speedVal.textContent = `${spd} Mbps`;
         if (speedBar) speedBar.style.width = `${Math.min(100, Math.max(8, (spd / 400) * 100))}%`;
-        if (rttVal) rttVal.textContent = rtt ? `${rtt} ms` : "--";
-        if (rttBar) rttBar.style.width = `${Math.min(100, Math.max(10, 100 - (rtt / 300) * 100))}%`;
+        if (matched.reachable === false || rtt === null || Number.isNaN(rtt)) {
+            if (rttVal) rttVal.textContent = matched.reachable === false ? "Timeout" : "--";
+            if (rttBar) rttBar.style.width = "0%";
+        } else {
+            if (rttVal) rttVal.textContent = `${rtt} ms`;
+            if (rttBar) rttBar.style.width = `${Math.min(100, Math.max(10, 100 - (rtt / 300) * 100))}%`;
+        }
     } else {
         if (speedVal) speedVal.textContent = "--";
         if (speedBar) speedBar.style.width = "0%";
@@ -244,6 +250,7 @@ function updateUIState(data) {
     const label = document.getElementById("statusLabel");
     const btnAuto = document.getElementById("btnAutoConnect");
     const btnDisc = document.getElementById("btnDisconnect");
+    const btnDiscLabel = document.getElementById("btnDisconnectLabel") || btnDisc;
     const badgeVpn = document.getElementById("badgeVpnIp");
     const errBanner = document.getElementById("statusErrorBanner");
 
@@ -267,7 +274,7 @@ function updateUIState(data) {
             : `ĐÃ KẾT NỐI: ${data.host || "VPN"}`;
         btnAuto.disabled = true;
         btnDisc.disabled = false;
-        btnDisc.textContent = "Ngắt kết nối an toàn";
+        btnDiscLabel.textContent = "Ngắt kết nối an toàn";
         badgeVpn.textContent = `VPN: ${data.vpn_ip || "10.211.x.x"}`;
         badgeVpn.style.color = degraded ? "#b45309" : "#047857";
     } else if (data.state === "RECONNECTING") {
@@ -275,7 +282,7 @@ function updateUIState(data) {
         label.textContent = `ĐANG CHUYỂN SERVER... (${data.host || ""})`;
         btnAuto.disabled = true;
         btnDisc.disabled = false;
-        btnDisc.textContent = "Hủy kết nối";
+        btnDiscLabel.textContent = "Hủy kết nối";
         badgeVpn.textContent = "VPN: Đang phục hồi...";
         badgeVpn.style.color = "#b45309";
     } else if (data.state === "CONNECTING") {
@@ -283,7 +290,7 @@ function updateUIState(data) {
         label.textContent = `ĐANG KẾT NỐI... (${data.host || ""})`;
         btnAuto.disabled = true;
         btnDisc.disabled = false;
-        btnDisc.textContent = "Hủy kết nối";
+        btnDiscLabel.textContent = "Hủy kết nối";
         badgeVpn.textContent = "VPN: Đang cấu hình...";
         badgeVpn.style.color = "#b45309";
     } else if (data.state === "DISCONNECTING") {
@@ -291,13 +298,13 @@ function updateUIState(data) {
         label.textContent = "ĐANG NGẮT KẾT NỐI...";
         btnAuto.disabled = true;
         btnDisc.disabled = true;
-        btnDisc.textContent = "Đang ngắt...";
+        btnDiscLabel.textContent = "Đang ngắt...";
         badgeVpn.textContent = "VPN: Đang dọn dẹp...";
     } else {
         label.textContent = "CHƯA KẾT NỐI";
         btnAuto.disabled = false;
         btnDisc.disabled = true;
-        btnDisc.textContent = "Ngắt kết nối an toàn";
+        btnDiscLabel.textContent = "Ngắt kết nối an toàn";
         badgeVpn.textContent = "VPN: Chưa kết nối";
         badgeVpn.style.color = "#0369a1";
     }

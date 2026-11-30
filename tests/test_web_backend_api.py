@@ -531,5 +531,164 @@ vm.runInContext(appCode, sandbox);
         hide_calls = [c for c in out["calls"] if c["url"].endswith("/api/window/hide") and c["method"] == "POST"]
         self.assertEqual(len(hide_calls), 1)
 
+    def test_frontend_disconnect_svg_preserved_and_telemetry_rtt_states(self):
+        import json
+        import re
+        import shutil
+        import subprocess
+
+        html_resp = self.client.get("/")
+        self.assertEqual(html_resp.status_code, 200)
+        btn_match = re.search(
+            r'<button[^>]*\bid=["\']btnDisconnect["\'][^>]*>(.*?)</button>',
+            html_resp.text,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(btn_match, "Expected #btnDisconnect button in index.html")
+        btn_inner = btn_match.group(1)
+        self.assertIn("<svg", btn_inner)
+        self.assertRegex(btn_inner, r'<span[^>]*\bid=["\']btnDisconnectLabel["\'][^>]*>')
+
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is not available")
+
+        app_js = self.client.get("/app.js").text
+        driver = r"""
+const vm = require("vm");
+const appCode = process.argv[1];
+function makeNode(tag) {
+    return {
+        tag,
+        colSpan: 1,
+        className: "",
+        style: {},
+        hidden: false,
+        disabled: false,
+        checked: false,
+        value: "",
+        dataset: {},
+        _text: "",
+        children: [],
+        _listeners: {},
+        classList: {
+            _set: new Set(),
+            add(c) { this._set.add(c); },
+            remove(c) { this._set.delete(c); },
+            toggle(c, force) { force ? this._set.add(c) : this._set.delete(c); },
+            contains(c) { return this._set.has(c); },
+        },
+        get textContent() { return this._text + this.children.map(c => c.textContent).join(""); },
+        set textContent(v) { this._text = String(v); this.children = []; },
+        appendChild(c) { this.children.push(c); },
+        addEventListener(ev, fn) { (this._listeners[ev] = this._listeners[ev] || []).push(fn); },
+    };
+}
+
+const autoSvg = makeNode("svg");
+const autoLabel = makeNode("span");
+autoLabel.textContent = "Tự động kết nối tối ưu";
+const btnAutoConnect = makeNode("button");
+btnAutoConnect.appendChild(autoSvg);
+btnAutoConnect.appendChild(autoLabel);
+
+const discSvg = makeNode("svg");
+const btnDisconnectLabel = makeNode("span");
+btnDisconnectLabel.textContent = "Ngắt kết nối an toàn";
+const btnDisconnect = makeNode("button");
+btnDisconnect.appendChild(discSvg);
+btnDisconnect.appendChild(btnDisconnectLabel);
+
+const elements = {
+    statusDot: makeNode("span"),
+    statusLabel: makeNode("span"),
+    btnAutoConnect,
+    btnDisconnect,
+    btnDisconnectLabel,
+    badgeVpnIp: makeNode("span"),
+    statusErrorBanner: makeNode("div"),
+    telemetryHost: makeNode("span"),
+    telemetryStateChip: makeNode("span"),
+    telemetrySpeedBar: makeNode("div"),
+    telemetrySpeedVal: makeNode("strong"),
+    telemetryRttBar: makeNode("div"),
+    telemetryRttVal: makeNode("strong"),
+    serverTableBody: makeNode("tbody"),
+    serverSearchInput: makeNode("input"),
+};
+
+const servers = [
+    { hostname: "kr-null", speed: 120, reachable: true, real_rtt_ms: null, ping: null, sessions: 4 },
+    { hostname: "kr-down", speed: 90, reachable: false, real_rtt_ms: null, ping: 45, sessions: 1 },
+    { hostname: "kr-zero", speed: 200, reachable: true, real_rtt_ms: 0, ping: 12, sessions: 3 },
+];
+
+const sandbox = {
+    console,
+    setTimeout,
+    setInterval: () => 0,
+    alert: () => {},
+    EventSource: function() { return {}; },
+    document: {
+        addEventListener: () => {},
+        getElementById: (id) => elements[id] || null,
+        createElement: makeNode,
+        querySelector: () => null,
+        querySelectorAll: () => [],
+    },
+    fetch: async (url) => {
+        if (url.endsWith("/api/servers")) {
+            return { ok: true, json: async () => servers };
+        }
+        return { ok: true, json: async () => ({}) };
+    },
+};
+vm.createContext(sandbox);
+vm.runInContext(appCode, sandbox);
+(async () => {
+    await sandbox.loadServers();
+    const uiStates = [];
+    for (const st of ["CONNECTED", "RECONNECTING", "CONNECTING", "DISCONNECTING", "DISCONNECTED"]) {
+        sandbox.updateUIState({ state: st, host: "kr-zero", vpn_ip: "10.0.0.2", healthy: true });
+        uiStates.push({
+            state: st,
+            discHasSvg: btnDisconnect.children.length === 2 && btnDisconnect.children[0] === discSvg,
+            discLabel: btnDisconnectLabel.textContent,
+            autoHasSvg: btnAutoConnect.children.length === 2 && btnAutoConnect.children[0] === autoSvg,
+        });
+    }
+
+    sandbox.updateTelemetryCard({ state: "DISCONNECTED", host: "kr-null" });
+    const tNull = { text: elements.telemetryRttVal.textContent, width: elements.telemetryRttBar.style.width };
+
+    sandbox.updateTelemetryCard({ state: "DISCONNECTED", host: "kr-down" });
+    const tDown = { text: elements.telemetryRttVal.textContent, width: elements.telemetryRttBar.style.width };
+
+    sandbox.updateTelemetryCard({ state: "CONNECTED", host: "kr-zero" });
+    const tZero = { text: elements.telemetryRttVal.textContent, width: elements.telemetryRttBar.style.width };
+
+    console.log(JSON.stringify({ uiStates, tNull, tDown, tZero }));
+})();
+"""
+        proc = subprocess.run([node, "-e", driver, app_js], capture_output=True, text=True, check=True, timeout=10)
+        out = json.loads(proc.stdout.strip())
+
+        expected_labels = {
+            "CONNECTED": "Ngắt kết nối an toàn",
+            "RECONNECTING": "Hủy kết nối",
+            "CONNECTING": "Hủy kết nối",
+            "DISCONNECTING": "Đang ngắt...",
+            "DISCONNECTED": "Ngắt kết nối an toàn",
+        }
+        for entry in out["uiStates"]:
+            st = entry["state"]
+            self.assertTrue(entry["discHasSvg"], f"SVG lost in state {st}")
+            self.assertTrue(entry["autoHasSvg"], f"AutoConnect SVG lost in state {st}")
+            self.assertEqual(entry["discLabel"], expected_labels[st])
+
+        self.assertEqual(out["tNull"], {"text": "--", "width": "0%"})
+        self.assertEqual(out["tDown"], {"text": "Timeout", "width": "0%"})
+        self.assertEqual(out["tZero"], {"text": "0 ms", "width": "100%"})
+
 if __name__ == "__main__":
     unittest.main()
