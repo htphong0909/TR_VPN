@@ -215,7 +215,7 @@
     },
     "main_app.py": {
       "size": 5636,
-      "sha256": "71404d63289ef2f82cb91cd184427ce4c1108c4291e7dcce454809cf8f90bb2f"
+      "sha256": "9b47c9de4659e00bc1f4c9a1ab39cb6aae426c59cf1bbeda31b392f147ad3093"
     },
     "requirements.txt": {
       "size": 126,
@@ -314,8 +314,8 @@
       "sha256": "448364a8136b18704b68cbad21fae4bc3f65c7b2e6fcedbf5841481e846b0516"
     },
     "tests/test_web_backend_api.py": {
-      "size": 38548,
-      "sha256": "6f33380001800624aa7357b4e47a712abc8e322b20efb3d82d7e2171339c54cb"
+      "size": 44545,
+      "sha256": "cabd2a13b1a6d12d1c0d62dd93bd5e3553927b22b60beee34702b474283a0b43"
     },
     "tools/__init__.py": {
       "size": 36,
@@ -346,20 +346,20 @@
       "sha256": "0bf23d7245f4135f486aaa4ea57e73fa47774c291d7dce419914ed40cb032b7f"
     },
     "web/frontend/app.js": {
-      "size": 21552,
-      "sha256": "6157b7ee8dcb7071607d0b8ff2f8c51445fb0cd2cae315b158b02cd01b9125f8"
+      "size": 22707,
+      "sha256": "8486c032f31432eab1cf191a8a37dca6ff64f816635ae9908d18604a78a2846d"
     },
     "web/frontend/assets/tr-sky-bg.jpg": {
       "size": 549212,
       "sha256": "e1c05ce7c1f0c25df88a81debd672ba17e0ea9b017cabda503c26d409348ac77"
     },
     "web/frontend/index.html": {
-      "size": 12200,
-      "sha256": "5283ebed6915c29e3ac4639a92ec393cdd62d4b402bc4e758422b19b9f1f39ab"
+      "size": 12627,
+      "sha256": "fce0f8ca49f8cf7a2ec3b5e78494816a87d6431fc81a24319a1afe9eb54a5a3b"
     },
     "web/frontend/style.css": {
-      "size": 20037,
-      "sha256": "0220658abd3fca16ba7efd132a27a68af5365a106c5dff0912ecf3a13b92ccc9"
+      "size": 28798,
+      "sha256": "137f5e44a88301ea0740025202607d03fd44421a00ce71a1be5916644480c4b7"
     }
   }
 }

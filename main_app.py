@@ -122,12 +122,12 @@ def main():
     os.makedirs(storage_dir, exist_ok=True)
 
     window = webview.create_window(
-        title="Auto Korea VPN Manager - v3.0",
+        title="Auto Korea VPN Manager - v3.1",
         url=f"{SERVER_URL}/",
         width=1040,
         height=780,
         min_size=(920, 680),
-        background_color="#0a0f1d"
+        background_color="#1b78d6"
     )
 
     from core.desktop.tray import WindowTrayManager

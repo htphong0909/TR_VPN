@@ -9,6 +9,7 @@ const BROWSER_LABELS = {
     "chrome.exe": "Chrome",
     "firefox.exe": "Firefox",
 };
+const BROWSER_ORDER = ["msedge.exe", "chrome.exe", "firefox.exe"];
 
 document.addEventListener("DOMContentLoaded", async () => {
     bindUIEvents();
@@ -86,11 +87,13 @@ function bindUIEvents() {
 
 function switchMainTab(tab) {
     const isLogs = tab === "logs";
+    const hudSeg = document.getElementById("hudSegmented");
     const tabVpn = document.getElementById("tabBtnVpn");
     const tabLogs = document.getElementById("tabBtnLogs");
     const viewVpn = document.getElementById("viewVpnLobby");
     const viewLogs = document.getElementById("viewLogs");
 
+    if (hudSeg && hudSeg.dataset) hudSeg.dataset.active = isLogs ? "logs" : "vpn";
     if (tabVpn && tabVpn.classList) tabVpn.classList.toggle("active", !isLogs);
     if (tabLogs && tabLogs.classList) tabLogs.classList.toggle("active", isLogs);
     if (viewVpn) viewVpn.hidden = isLogs;
@@ -99,9 +102,13 @@ function switchMainTab(tab) {
 
 function updateBrowserFooterLabel() {
     const label = document.getElementById("footerBrowserLabel");
-    if (!label) return;
+    const segBar = document.getElementById("browserSegBar");
     const { browser } = getSelectedOptions();
-    label.textContent = BROWSER_LABELS[browser] || browser;
+    if (label) label.textContent = BROWSER_LABELS[browser] || browser;
+    if (segBar && segBar.dataset) {
+        const idx = BROWSER_ORDER.indexOf(browser);
+        segBar.dataset.activeIndex = String(idx >= 0 ? idx : 0);
+    }
 }
 
 async function loadPreferences() {
@@ -199,12 +206,22 @@ function startStatusPolling() {
 }
 
 function updateTelemetryCard(data) {
+    const cardEl = document.getElementById("telemetryGlass");
     const hostEl = document.getElementById("telemetryHost");
     const chipEl = document.getElementById("telemetryStateChip");
     const speedBar = document.getElementById("telemetrySpeedBar");
     const speedVal = document.getElementById("telemetrySpeedVal");
     const rttBar = document.getElementById("telemetryRttBar");
     const rttVal = document.getElementById("telemetryRttVal");
+    if (cardEl && cardEl.dataset) {
+        if (data.state === "CONNECTED") {
+            cardEl.dataset.state = data.healthy === false ? "degraded" : "connected";
+        } else if (data.state === "CONNECTING" || data.state === "RECONNECTING") {
+            cardEl.dataset.state = "connecting";
+        } else {
+            cardEl.dataset.state = "idle";
+        }
+    }
     if (!hostEl) return;
 
     const matched = data.host
@@ -308,6 +325,9 @@ function updateUIState(data) {
     }
 
     const locked = isConnectionActive(data.state);
+    if (btnAuto && btnAuto.classList) {
+        btnAuto.classList.toggle("is-busy", data.state === "CONNECTING" || data.state === "RECONNECTING");
+    }
     if (locked) {
         applySelectedPreferences(data);
     }
@@ -519,6 +539,8 @@ async function startConnection(host = null) {
         });
         if (resp && resp.ok) {
             currentState = "CONNECTING";
+            const btnAuto = document.getElementById("btnAutoConnect");
+            if (btnAuto && btnAuto.classList) btnAuto.classList.add("is-busy");
             syncRoutingControls(true);
         }
     } catch (e) {

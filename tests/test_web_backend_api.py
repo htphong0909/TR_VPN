@@ -930,5 +930,170 @@ sandbox.bindUIEvents();
             {"chkDisabled": True, "radiosDisabled": True, "isLockedClass": True},
         )
 
+    def test_frontend_layout_no_horizontal_overflow_and_ios26_motion(self):
+        import json
+        import re
+        import shutil
+        import subprocess
+
+        html_text = self.client.get("/").text
+        css_text = self.client.get("/style.css").text
+        app_js = self.client.get("/app.js").text
+
+        self.assertRegex(html_text, r'id=["\']hudSegmented["\']')
+        self.assertRegex(html_text, r'id=["\']hudSegThumb["\']')
+        self.assertRegex(html_text, r'id=["\']browserSegBar["\']')
+        self.assertRegex(html_text, r'id=["\']browserSegThumb["\']')
+        self.assertRegex(html_text, r'id=["\']telemetryGlass["\']')
+
+        # Anti-shift grid & min-width: 0 contracts
+        app_header_rule = re.search(r"\.app-header\s*\{([^}]*)\}", css_text, re.DOTALL)
+        self.assertIsNotNone(app_header_rule)
+        self.assertIn("display: grid", app_header_rule.group(1))
+        self.assertIn("minmax(0, 1fr)", app_header_rule.group(1))
+
+        app_body_rule = re.search(r"\.app-body\s*\{([^}]*)\}", css_text, re.DOTALL)
+        self.assertIsNotNone(app_body_rule)
+        self.assertIn("minmax(0, 1fr)", app_body_rule.group(1))
+
+        for cls in (".right-panel", ".table-container", ".ticker-glass", ".ticker-text"):
+            rule = re.search(re.escape(cls) + r"\s*\{([^}]*)\}", css_text, re.DOTALL)
+            self.assertIsNotNone(rule, f"Missing CSS rule for {cls}")
+            self.assertIn("min-width: 0", rule.group(1), f"{cls} must enforce min-width: 0")
+
+        self.assertIn("prefers-reduced-motion", css_text)
+
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is not available")
+
+        driver = r"""
+const vm = require("vm");
+const appCode = process.argv[1];
+function makeNode(tag) {
+    return {
+        tag,
+        colSpan: 1,
+        className: "",
+        style: {},
+        hidden: false,
+        disabled: false,
+        checked: false,
+        value: "",
+        dataset: {},
+        _text: "",
+        children: [],
+        _listeners: {},
+        classList: {
+            _set: new Set(),
+            add(c) { this._set.add(c); },
+            remove(c) { this._set.delete(c); },
+            toggle(c, force) { force ? this._set.add(c) : this._set.delete(c); },
+            contains(c) { return this._set.has(c); },
+        },
+        get textContent() { return this._text + this.children.map(c => c.textContent).join(""); },
+        set textContent(v) { this._text = String(v); this.children = []; },
+        appendChild(c) { this.children.push(c); },
+        addEventListener(ev, fn) { (this._listeners[ev] = this._listeners[ev] || []).push(fn); },
+        querySelectorAll(sel) {
+            return sel === "input" ? this.children.flatMap(c => c.tag === "input" ? [c] : c.querySelectorAll("input")) : [];
+        },
+    };
+}
+
+const hudSegmented = makeNode("nav");
+const browserSegBar = makeNode("div");
+const telemetryGlass = makeNode("div");
+const radios = ["msedge.exe", "chrome.exe", "firefox.exe"].map((v, idx) => {
+    const r = makeNode("input");
+    r.value = v;
+    r.checked = idx === 0;
+    return r;
+});
+const browserOptions = makeNode("div");
+radios.forEach((r) => browserOptions.appendChild(r));
+const btnDisconnectLabel = makeNode("span");
+const btnDisconnect = makeNode("button");
+btnDisconnect.appendChild(makeNode("svg"));
+btnDisconnect.appendChild(btnDisconnectLabel);
+
+const elements = {
+    hudSegmented,
+    hudSegThumb: makeNode("span"),
+    browserSegBar,
+    browserSegThumb: makeNode("span"),
+    telemetryGlass,
+    tabBtnVpn: makeNode("button"),
+    tabBtnLogs: makeNode("button"),
+    viewVpnLobby: makeNode("section"),
+    viewLogs: makeNode("section"),
+    chkProxyMode: makeNode("input"),
+    browserOptions,
+    footerBrowserLabel: makeNode("span"),
+    statusDot: makeNode("span"),
+    statusLabel: makeNode("span"),
+    btnAutoConnect: makeNode("button"),
+    btnDisconnect,
+    btnDisconnectLabel,
+    badgeVpnIp: makeNode("span"),
+    statusErrorBanner: makeNode("div"),
+};
+
+const sandbox = {
+    console,
+    setTimeout,
+    setInterval: () => 0,
+    alert: () => {},
+    EventSource: function() { return {}; },
+    document: {
+        addEventListener: () => {},
+        getElementById: (id) => elements[id] || null,
+        createElement: makeNode,
+        querySelector: (sel) => sel.includes("browser") ? radios.find(r => r.checked) || null : null,
+        querySelectorAll: (sel) => sel.includes("browser") ? radios : [],
+    },
+    fetch: async () => ({ ok: true, json: async () => ({}) }),
+};
+vm.createContext(sandbox);
+vm.runInContext(appCode, sandbox);
+
+sandbox.switchMainTab("logs");
+const tabAfterLogs = hudSegmented.dataset.active;
+sandbox.switchMainTab("vpn");
+const tabAfterVpn = hudSegmented.dataset.active;
+
+radios[0].checked = false;
+radios[1].checked = true;
+sandbox.updateBrowserFooterLabel();
+const browserIdxChrome = browserSegBar.dataset.activeIndex;
+
+radios[1].checked = false;
+radios[2].checked = true;
+sandbox.updateBrowserFooterLabel();
+const browserIdxFirefox = browserSegBar.dataset.activeIndex;
+
+sandbox.updateUIState({ state: "CONNECTED", host: "kr1", healthy: true, mode: "proxy", browser: "chrome.exe" });
+const telConnected = telemetryGlass.dataset.state;
+sandbox.updateUIState({ state: "DISCONNECTED", host: null });
+const telDisconnected = telemetryGlass.dataset.state;
+
+console.log(JSON.stringify({
+    tabAfterLogs,
+    tabAfterVpn,
+    browserIdxChrome,
+    browserIdxFirefox,
+    telConnected,
+    telDisconnected,
+}));
+"""
+        proc = subprocess.run([node, "-e", driver, app_js], capture_output=True, text=True, check=True, timeout=10)
+        out = json.loads(proc.stdout.strip())
+        self.assertEqual(out["tabAfterLogs"], "logs")
+        self.assertEqual(out["tabAfterVpn"], "vpn")
+        self.assertEqual(out["browserIdxChrome"], "1")
+        self.assertEqual(out["browserIdxFirefox"], "2")
+        self.assertEqual(out["telConnected"], "connected")
+        self.assertEqual(out["telDisconnected"], "idle")
+
 if __name__ == "__main__":
     unittest.main()
