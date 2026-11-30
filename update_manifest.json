@@ -90,8 +90,8 @@
       "sha256": "4c44d2b604e84deed04ac0998111c3936a1212b94b268786374b05838631dbf7"
     },
     "core/common.py": {
-      "size": 3786,
-      "sha256": "066a7fb1929cee4c819b1989d34da64ca5c965ce3262eaa1bbcb6c01b2c1378d"
+      "size": 4414,
+      "sha256": "031b869fd25beea90e8ec24bdca5e0604a2126b4da08424b0d821b1b21d71813"
     },
     "core/routing/__init__.py": {
       "size": 25,
@@ -162,8 +162,8 @@
       "sha256": "0dfdd14ec4fda973743c4c9a7c67a8e4ef4bc7f2f285051641d8da065d305dd9"
     },
     "core/vpn/vpngate.py": {
-      "size": 2832,
-      "sha256": "347e6a86843fb2ba82c689cc3d0d5385ce1aa5412cc752eca351adbf788a7e4b"
+      "size": 2831,
+      "sha256": "47e6187ff0976b5c3a612538d5ccecf5a045fd74646d2036b0c8777f692ace41"
     },
     "docs/superpowers/plans/2026-11-27-vpn-optimization-plan.md": {
       "size": 77876,
@@ -198,8 +198,8 @@
       "sha256": "401398136a803131e471f1e1d7852bf10e7b72fd305ac090329ba777d1d1b138"
     },
     "main_app.py": {
-      "size": 4068,
-      "sha256": "57bc12915da1f185017aee86b318b28d990cd9913790063e596d0e7d90b9ea26"
+      "size": 4111,
+      "sha256": "cc09d6579c5c6c3cf86c6a11b0e7f020f568d30ba385a7ff5782edc67f0304b7"
     },
     "requirements.txt": {
       "size": 126,
@@ -226,8 +226,8 @@
       "sha256": "05dc5401215d7ef03bc7ee67ffed48854da23975ab5ebe53ee327f62c9e4c76f"
     },
     "tests/test_connection_controller.py": {
-      "size": 31458,
-      "sha256": "d0f70d33cdb97e16903a6e50128ae3cb1059f36a632db3426e2f5eb1f08d01ef"
+      "size": 32232,
+      "sha256": "c83bd9914e8a60c9fa1904973020c3d0ebafdf6072006b2869bcc67bac8a5bdc"
     },
     "tests/test_launcher.py": {
       "size": 981,
@@ -250,8 +250,8 @@
       "sha256": "3b3d21eab363732aabf3c0ee867994d974bf72dc98db90297108aa4cd8805764"
     },
     "tests/test_standalone_shell.py": {
-      "size": 750,
-      "sha256": "f09a9facb77f10cbac75e20d57faade9ca94c7f8ebec677f9544a68eeae81ca4"
+      "size": 5371,
+      "sha256": "371998e8b063dc796539feb7dbab876d4a791983f6d3d075c66ce1ca1e712687"
     },
     "tests/test_unit_adapter.py": {
       "size": 4651,
@@ -286,12 +286,12 @@
       "sha256": "49bae9440a4e9ec921125d0c9a04c5609eefe9b99c997d4819b733672f7e2d38"
     },
     "tests/test_vpngate_parsing.py": {
-      "size": 845,
-      "sha256": "f78ad1eb34f6d2091648de3b0eac7b94ca8026a88968064d48af5e9e28ea1d23"
+      "size": 1899,
+      "sha256": "448364a8136b18704b68cbad21fae4bc3f65c7b2e6fcedbf5841481e846b0516"
     },
     "tests/test_web_backend_api.py": {
-      "size": 9071,
-      "sha256": "e6be3b7a05783607cb0f549bd2d91503d1d7d7cc6ba1d6074a50d2516b2fe739"
+      "size": 11393,
+      "sha256": "2496a7fd04ffda4e1269ef5a7ced7199c86b55b3b3e5d498d6538455bdc6e665"
     },
     "tools/__init__.py": {
       "size": 36,
@@ -314,16 +314,16 @@
       "sha256": "b62b285a678ba1461ce35a1c343151e1a0ec66823ee50ba90e4d9da2ba4264a2"
     },
     "web/backend/controller.py": {
-      "size": 21670,
-      "sha256": "aa38b02d545787710fab17ad67a9cdc133dff43e454ab003aaa45edb6dd2ca8b"
+      "size": 22379,
+      "sha256": "d818ab8da7a39b13078aed62d7042a2245c7d10cc12e65d3de31531e046db141"
     },
     "web/backend/server.py": {
-      "size": 1057,
-      "sha256": "00b07976b6ebf2d3ffa6252e03f1a107c764001ea3305485743c4cfd48be47e0"
+      "size": 1123,
+      "sha256": "0bf23d7245f4135f486aaa4ea57e73fa47774c291d7dce419914ed40cb032b7f"
     },
     "web/frontend/app.js": {
-      "size": 12238,
-      "sha256": "4eb5c43f449ea73a813221ba2db0e0c298d02ed0fe1913e57a78b78d819e4f2d"
+      "size": 12401,
+      "sha256": "6d3d0a8fa415de5ba7465e8c64677d6064b6f9b757a5543959c58b32e67fe207"
     },
     "web/frontend/index.html": {
       "size": 6445,

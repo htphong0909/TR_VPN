@@ -128,28 +128,46 @@ function updateUIState(data) {
 }
 
 // Server List
-async function loadServers() {
+function setServerTableStatus(message, isError = false) {
     const tbody = document.getElementById("serverTableBody");
+    if (!tbody) return;
+    tbody.textContent = "";
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = 6;
+    td.className = "loading-cell";
+    if (isError) {
+        td.style.color = "#f87171";
+    }
+    td.textContent = message;
+    tr.appendChild(td);
+    tbody.appendChild(tr);
+}
+
+async function fetchServerList(endpoint, fetchOptions = undefined) {
     try {
-        const resp = await fetch(`${API_BASE}/api/servers`);
-        if (resp.ok) {
-            renderServerTable(await resp.json());
+        const resp = await fetch(`${API_BASE}${endpoint}`, fetchOptions);
+        if (!resp.ok) {
+            throw new Error(`HTTP ${resp.status}`);
         }
+        renderServerTable(await resp.json());
     } catch (e) {
-        tbody.innerHTML = `<tr><td colspan="6" class="loading-cell" style="color:#f87171">Lỗi tải danh sách máy chủ. Vui lòng bấm Làm mới.</td></tr>`;
+        setServerTableStatus("Lỗi tải danh sách máy chủ. Vui lòng bấm Làm mới.", true);
     }
 }
 
+async function loadServers() {
+    return fetchServerList("/api/servers");
+}
+
 async function reloadServers() {
-    const tbody = document.getElementById("serverTableBody");
-    tbody.innerHTML = `<tr><td colspan="6" class="loading-cell">Đang tải và tối ưu danh sách máy chủ...</td></tr>`;
+    const btn = document.getElementById("btnReloadServers");
+    if (btn) btn.disabled = true;
+    setServerTableStatus("Đang tải và tối ưu danh sách máy chủ...");
     try {
-        const resp = await fetch(`${API_BASE}/api/servers/reload`, { method: "POST" });
-        if (resp.ok) {
-            renderServerTable(await resp.json());
-        }
-    } catch (e) {
-        loadServers();
+        await fetchServerList("/api/servers/reload", { method: "POST" });
+    } finally {
+        if (btn) btn.disabled = false;
     }
 }
 
@@ -157,13 +175,7 @@ function renderServerTable(servers) {
     const tbody = document.getElementById("serverTableBody");
     tbody.textContent = "";
     if (!servers || servers.length === 0) {
-        const emptyTr = document.createElement("tr");
-        const emptyTd = document.createElement("td");
-        emptyTd.colSpan = 6;
-        emptyTd.className = "loading-cell";
-        emptyTd.textContent = "Không có máy chủ nào khả dụng.";
-        emptyTr.appendChild(emptyTd);
-        tbody.appendChild(emptyTr);
+        setServerTableStatus("Không có máy chủ nào khả dụng.");
         return;
     }
 

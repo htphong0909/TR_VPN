@@ -40,10 +40,9 @@ def get_korea_servers_from_web(log_cb=print, probe=True):
     blacklist = config.get("blacklist", {})
 
     for row in reader:
-        cc = row.get("CountryShort", "").upper()
+        cc = (row.get("CountryShort") or "").upper()
         if cc == "KR":
-            host = row.get("#HostName") or row.get("HostName") or row.get("IP", "")
-            host = host.strip()
+            host = (row.get("#HostName") or row.get("HostName") or row.get("IP") or "").strip()
             if not host:
                 continue
 
@@ -55,8 +54,8 @@ def get_korea_servers_from_web(log_cb=print, probe=True):
                 speed_mbps = round(speed_bytes / (1024 * 1024), 2)
                 ping_ms = int(row.get("Ping", 999))
                 sessions = int(row.get("NumVpnSessions", 999))
-                ovpn_b64 = row.get("OpenVPN_ConfigData_Base64", "")
-            except ValueError:
+                ovpn_b64 = row.get("OpenVPN_ConfigData_Base64") or ""
+            except (TypeError, ValueError):
                 continue
 
             if not ovpn_b64:

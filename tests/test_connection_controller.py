@@ -667,6 +667,26 @@ class TestConnectionController(unittest.TestCase):
         self.assertEqual(st["state"], AppState.CONNECTING)
         self.assertEqual(ctrl._session_id, 7)
 
+    def test_push_log_survives_non_utf8_stdout_and_delivers_to_subscribers(self):
+        import asyncio
+        import io
+
+        ctrl = ConnectionController()
+        strict_ascii = io.TextIOWrapper(io.BytesIO(), encoding="ascii", errors="strict")
+
+        async def run_check():
+            q: asyncio.Queue = asyncio.Queue()
+            ctrl.subscribe_logs(q)
+            try:
+                with patch.object(sys, "stdout", strict_ascii):
+                    ctrl.push_log("⏳ Đang tải danh sách máy chủ từ VPN Gate...")
+                msg = await asyncio.wait_for(q.get(), timeout=1.0)
+                self.assertIn("Đang tải danh sách máy chủ", msg)
+            finally:
+                ctrl.unsubscribe_logs(q)
+
+        asyncio.run(run_check())
+
 
 if __name__ == "__main__":
     unittest.main()

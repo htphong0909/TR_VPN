@@ -70,7 +70,8 @@ def main():
 
     import requests
     import webview
-    from core.common import add_defender_exclusion
+    from core.common import add_defender_exclusion, ensure_utf8_stdio
+    ensure_utf8_stdio()
     from core.vpn.adapter import ensure_tap_interface
     from core.routing.proxy import ensure_3proxy_ready
     from web.backend.api import controller

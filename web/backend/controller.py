@@ -1,6 +1,7 @@
 import asyncio
 import os
 import subprocess
+import sys
 import threading
 import time
 from typing import Optional
@@ -98,10 +99,28 @@ class ConnectionController:
         self._watchdog_stop = threading.Event()
         self._watchdog_thread: Optional[threading.Thread] = None
 
+    def _safe_console_print(self, formatted: str) -> None:
+        """Write log line to stdout without crashing on narrow encodings or broken streams."""
+        try:
+            print(formatted, flush=True)
+        except UnicodeEncodeError:
+            stream = sys.stdout
+            if stream is None:
+                return
+            encoding = getattr(stream, "encoding", None) or "utf-8"
+            safe_text = formatted.encode(encoding, errors="replace").decode(encoding, errors="replace")
+            try:
+                stream.write(safe_text + "\n")
+                stream.flush()
+            except Exception:
+                pass
+        except Exception:
+            pass
+
     def push_log(self, msg: str):
         timestamp = time.strftime("[%H:%M:%S] ")
         formatted = f"{timestamp}{msg}"
-        print(formatted, flush=True)
+        self._safe_console_print(formatted)
         with self._log_lock:
             subscribers = [(q, self._log_loops.get(q)) for q in list(self._log_subscribers)]
 

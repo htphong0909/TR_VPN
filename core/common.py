@@ -7,6 +7,23 @@ import sys
 CREATE_NO_WINDOW = 0x08000000
 
 
+def ensure_utf8_stdio() -> None:
+    """Ensure stdout and stderr are writable UTF-8 streams (including under pythonw.exe)."""
+    for attr in ("stdout", "stderr"):
+        stream = getattr(sys, attr, None)
+        if stream is None:
+            try:
+                setattr(sys, attr, open(os.devnull, "w", encoding="utf-8", errors="replace"))
+            except Exception:
+                pass
+            continue
+        if sys.platform == "win32" and hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
+
 class _PROCESSENTRY32W(ctypes.Structure):
     _fields_ = [
         ("dwSize", wt.DWORD),

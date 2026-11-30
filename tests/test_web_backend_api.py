@@ -187,5 +187,75 @@ class TestWebBackendApi(unittest.TestCase):
         mock_push_log.assert_called_once()
         self.assertIn("swap failed", mock_push_log.call_args[0][0])
 
+    def test_frontend_load_and_reload_servers_show_error_on_http_500(self):
+        import json
+        import shutil
+        import subprocess
+
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is not available")
+
+        app_js = self.client.get("/app.js").text
+        driver = r"""
+const vm = require("vm");
+const appCode = process.argv[1];
+function makeNode(tag) {
+    return {
+        tag,
+        colSpan: 1,
+        className: "",
+        style: {},
+        _text: "",
+        children: [],
+        get textContent() {
+            return this._text + this.children.map(c => c.textContent).join("");
+        },
+        set textContent(v) {
+            this._text = String(v);
+            this.children = [];
+        },
+        appendChild(c) { this.children.push(c); }
+    };
+}
+const tbody = makeNode("tbody");
+tbody.textContent = "Đang tải danh sách máy chủ khả dụng...";
+const elements = {
+    serverTableBody: tbody,
+    consoleOutput: { innerHTML: "", appendChild() {}, scrollTop: 0, scrollHeight: 0 },
+    btnCheckUpdate: null,
+    versionTag: null,
+};
+const sandbox = {
+    console,
+    setTimeout,
+    setInterval: () => 0,
+    alert: () => {},
+    EventSource: function() { return {}; },
+    document: {
+        addEventListener: () => {},
+        getElementById: (id) => elements[id] || null,
+        createElement: makeNode,
+        querySelector: () => null,
+    },
+    fetch: async () => ({ ok: false, status: 500, json: async () => ({ detail: "Internal Server Error" }) }),
+};
+vm.createContext(sandbox);
+vm.runInContext(appCode, sandbox);
+(async () => {
+    await sandbox.loadServers();
+    const afterLoad = tbody.textContent || tbody.innerHTML;
+    await sandbox.reloadServers();
+    const afterReload = tbody.textContent || tbody.innerHTML;
+    console.log(JSON.stringify({ afterLoad, afterReload }));
+})();
+"""
+        proc = subprocess.run([node, "-e", driver, app_js], capture_output=True, text=True, check=True, timeout=10)
+        out = json.loads(proc.stdout.strip())
+        self.assertIn("Lỗi tải danh sách máy chủ", out["afterLoad"])
+        self.assertNotIn("Đang tải", out["afterLoad"])
+        self.assertIn("Lỗi tải danh sách máy chủ", out["afterReload"])
+        self.assertNotIn("Đang tải", out["afterReload"])
+
 if __name__ == "__main__":
     unittest.main()
