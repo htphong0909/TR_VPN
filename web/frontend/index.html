@@ -3,102 +3,146 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Auto Korea VPN Manager - Standalone v3.0</title>
+    <title>Auto Korea VPN Manager - Tales Runner Edition</title>
     <link rel="stylesheet" href="style.css">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
 </head>
 <body>
     <div class="app-container">
-        <!-- TOP HEADER -->
-        <header class="app-header">
-            <div class="brand">
-                <div class="logo-badge">🇰🇷</div>
-                <div class="brand-text">
-                    <h1>AUTO KOREA VPN</h1>
-                    <div class="version-bar">
-                        <span class="version-tag" id="versionTag">v3.1 Standalone Engine</span>
-                        <button class="btn-update-mini" id="btnCheckUpdate" type="button">Kiểm tra cập nhật</button>
-                    </div>
-                </div>
-            </div>
-            <div class="status-widget">
+        <!-- TOP FLOATING HUD BAR -->
+        <header class="app-header lg-glass">
+            <div class="hud-brand">
                 <div class="status-indicator">
                     <span class="status-dot" id="statusDot"></span>
-                    <span class="status-label" id="statusLabel">ĐANG KHỞI TẠO...</span>
+                    <span class="status-label" id="statusLabel">CHƯA KẾT NỐI</span>
                 </div>
-                <div class="ip-badges">
-                    <div class="badge" id="badgeVpnIp">VPN: Chưa kết nối</div>
+                <div class="brand-title-wrap">
+                    <h1>AUTO KOREA VPN</h1>
                 </div>
+            </div>
+
+            <nav class="hud-segmented" aria-label="Chuyển màn hình">
+                <button type="button" class="seg-item active" id="tabBtnVpn">Sảnh VPN</button>
+                <button type="button" class="seg-item" id="tabBtnLogs">Nhật ký</button>
+            </nav>
+
+            <div class="hud-actions">
+                <button type="button" class="glass-icon-btn" id="btnHudRefresh" title="Làm mới danh sách máy chủ">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+                </button>
+                <button type="button" class="glass-icon-btn" id="btnHudMinimize" title="Thu nhỏ xuống Taskbar">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14"/></svg>
+                </button>
+                <button type="button" class="glass-icon-btn close-tray" id="btnHudCloseTray" title="Thu nhỏ xuống góc phải dưới (Khay hệ thống)">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+                </button>
             </div>
         </header>
 
-        <!-- MAIN LAYOUT -->
-        <div class="app-body">
-            <!-- LEFT PANEL: CONTROLS & LOG -->
-            <section class="left-panel">
-                <!-- CONTROLS CARD -->
-                <div class="glass-card control-card">
-                    <h2 class="card-title">BẢNG ĐIỀU KHIỂN</h2>
+        <!-- MAIN STAGE WINDOW -->
+        <main class="tr-window-shell">
+            <div class="tr-floating-header">
+                <div class="tr-crest-group">
+                    <div class="liquid-medallion" aria-hidden="true">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="#fffdf5" stroke="#9a3412" stroke-width="1.5"><polygon points="12 2 14.9 9.1 22 12 14.9 14.9 12 22 9.1 14.9 2 12 9.1 9.1 12 2"/></svg>
+                    </div>
+                    <div class="region-glass-pill lg-glass">Máy chủ Hàn Quốc (KR)</div>
+                </div>
+                <div class="version-bar lg-glass">
+                    <span class="version-tag" id="versionTag">v3.1.0</span>
+                    <button class="btn-update-mini" id="btnCheckUpdate" type="button">Kiểm tra cập nhật</button>
+                </div>
+            </div>
+
+            <!-- VIEW 1: SẢNH VPN -->
+            <section class="app-body lg-glass" id="viewVpnLobby">
+                <!-- LEFT PANEL: CONTROLS & PROFILE -->
+                <aside class="left-panel lg-glass">
+                    <div class="pane-heading">
+                        <h2>Điều khiển kết nối</h2>
+                        <span class="badge" id="badgeVpnIp">VPN: Chưa kết nối</span>
+                    </div>
+
                     <div id="statusErrorBanner" class="error-banner" hidden></div>
+
+                    <div class="telemetry-glass">
+                        <div class="telemetry-top">
+                            <span class="telemetry-host" id="telemetryHost">Chưa chọn máy chủ</span>
+                            <span class="telemetry-badge" id="telemetryStateChip">Sẵn sàng</span>
+                        </div>
+                        <div class="meter-row">
+                            <span>Tốc độ</span>
+                            <div class="meter-track"><div class="meter-fill-sky" id="telemetrySpeedBar" style="width:0%"></div></div>
+                            <strong class="meter-val" id="telemetrySpeedVal">--</strong>
+                        </div>
+                        <div class="meter-row">
+                            <span>Độ trễ</span>
+                            <div class="meter-track"><div class="meter-fill-mint" id="telemetryRttBar" style="width:0%"></div></div>
+                            <strong class="meter-val" id="telemetryRttVal">--</strong>
+                        </div>
+                    </div>
+
                     <div class="action-buttons">
-                        <button class="btn btn-primary" id="btnAutoConnect" onclick="handleAutoConnect()">
-                            <span class="btn-icon">⚡</span> TỰ ĐỘNG KẾT NỐI MÁY CHỦ TỐI ƯU
+                        <button type="button" class="btn btn-primary" id="btnAutoConnect">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                            Tự động kết nối tối ưu
                         </button>
-                        <button class="btn btn-danger" id="btnDisconnect" onclick="handleDisconnect()" disabled>
-                            <span class="btn-icon">🛑</span> NGẮT KẾT NỐI AN TOÀN
+                        <button type="button" class="btn btn-danger" id="btnDisconnect" disabled>
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+                            Ngắt kết nối an toàn
                         </button>
                     </div>
 
-                    <!-- PROXIFIER HOOK SETTINGS -->
                     <div class="routing-settings">
                         <label class="switch-container">
-                            <input type="checkbox" id="chkProxyMode" checked onchange="toggleProxyOptions()">
+                            <input type="checkbox" id="chkProxyMode" checked>
                             <span class="switch-slider"></span>
                             <span class="switch-text">Kích hoạt Phân luồng (Proxifier Hook)</span>
                         </label>
                         <div class="browser-selector" id="browserOptions">
-                            <span class="sub-label">Trình duyệt tách luồng:</span>
-                            <label class="radio-label"><input type="radio" name="browser" value="msedge.exe" checked> Edge</label>
-                            <label class="radio-label"><input type="radio" name="browser" value="chrome.exe"> Chrome</label>
-                            <label class="radio-label"><input type="radio" name="browser" value="firefox.exe"> Firefox</label>
+                            <span class="sub-label">Trình duyệt tách luồng (tự lưu profile)</span>
+                            <div class="browser-seg-bar">
+                                <label class="radio-label"><input type="radio" name="browser" value="msedge.exe" checked><span>Edge</span></label>
+                                <label class="radio-label"><input type="radio" name="browser" value="chrome.exe"><span>Chrome</span></label>
+                                <label class="radio-label"><input type="radio" name="browser" value="firefox.exe"><span>Firefox</span></label>
+                            </div>
                         </div>
                     </div>
 
-                    <!-- OFFICIAL GAME PORTALS -->
                     <div class="game-portals">
-                        <h3 class="sub-title">TRUY CẬP CỔNG GAME TALES RUNNER</h3>
+                        <h3 class="sub-title">Cổng Game Tales Runner</h3>
                         <div class="portal-grid">
-                            <button class="btn btn-portal" onclick="launchWebsite('https://tr.rhaon.co.kr/')">
-                                🌐 Trang Chủ Rhaon (tr.rhaon.co.kr)
+                            <button type="button" class="btn btn-portal" id="btnPortalRhaon" data-url="https://tr.rhaon.co.kr/">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+                                Trang chủ Rhaon
                             </button>
-                            <button class="btn btn-portal secondary" onclick="launchWebsite('https://tr.hangame.com/')">
-                                🎮 Trang Chủ Hangame (tr.hangame.com)
+                            <button type="button" class="btn btn-portal secondary" id="btnPortalHangame" data-url="https://tr.hangame.com/">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><rect x="2" y="6" width="20" height="12" rx="4"/><path d="M6 12h4M8 10v4M15 11h.01M18 13h.01"/></svg>
+                                Trang chủ Hangame
                             </button>
                         </div>
                     </div>
-                </div>
+                </aside>
 
-                <!-- TERMINAL LOG CARD -->
-                <div class="glass-card terminal-card">
-                    <div class="terminal-header">
-                        <span class="terminal-title">NHẬT KÝ HOẠT ĐỘNG HỆ THỐNG</span>
-                        <button class="btn-clear" onclick="clearLogs()">Xóa log</button>
-                    </div>
-                    <div class="terminal-console" id="consoleOutput"></div>
-                </div>
-            </section>
-
-            <!-- RIGHT PANEL: SERVER LIST -->
-            <section class="right-panel">
-                <div class="glass-card server-card">
+                <!-- RIGHT PANEL: SERVER LOBBY -->
+                <section class="right-panel lg-glass">
                     <div class="server-header">
-                        <h2 class="card-title">MÁY CHỦ HÀN QUỐC (VPN GATE)</h2>
-                        <button class="btn btn-sm" id="btnReloadServers" onclick="reloadServers()">
-                            🔄 Làm mới
-                        </button>
+                        <div class="filter-pills" id="serverFilterGroup">
+                            <button type="button" class="filter-pill active" id="filterAll" data-filter="all">Tất cả</button>
+                            <button type="button" class="filter-pill" id="filterTcp" data-filter="tcp">TCP ưu tiên</button>
+                            <button type="button" class="filter-pill" id="filterFast" data-filter="fast">Ping &lt; 80ms</button>
+                        </div>
+                        <div class="server-tools">
+                            <input type="search" id="serverSearchInput" class="search-glass" placeholder="Tìm máy chủ hoặc IP...">
+                            <button type="button" class="btn btn-sm" id="btnReloadServers">
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+                                Làm mới
+                            </button>
+                        </div>
                     </div>
+
                     <div class="table-container">
                         <table class="server-table">
                             <thead>
@@ -118,9 +162,29 @@
                             </tbody>
                         </table>
                     </div>
-                </div>
+
+                    <div class="ticker-glass">
+                        <span class="ticker-text" id="liveLogTicker">Đang kết nối luồng nhật ký hệ thống...</span>
+                        <button type="button" class="btn-ticker-link" id="btnOpenLogsTab">Xem Nhật ký →</button>
+                    </div>
+                </section>
             </section>
-        </div>
+
+            <!-- VIEW 2: NHẬT KÝ -->
+            <section class="logs-view lg-glass" id="viewLogs" hidden>
+                <div class="terminal-header">
+                    <span class="terminal-title">Nhật ký hoạt động hệ thống (Thời gian thực)</span>
+                    <button type="button" class="btn-clear" id="btnClearLogs">Xóa log</button>
+                </div>
+                <div class="terminal-console" id="consoleOutput"></div>
+            </section>
+        </main>
+
+        <!-- BOTTOM FLOATING DOCK -->
+        <footer class="bottom-dock lg-glass">
+            <span><strong>AUTO KOREA VPN</strong> · Profile trình duyệt: <strong id="footerBrowserLabel">Edge</strong></span>
+            <span>Bấm <strong>✕</strong> thu nhỏ xuống góc phải dưới · Chuột phải icon khay để thoát hẳn</span>
+        </footer>
     </div>
 
     <script src="app.js"></script>

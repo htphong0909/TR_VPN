@@ -5,3 +5,5 @@
 *.ico binary
 *.pkg binary
 *.zip binary
+*.jpg binary
+*.png binary

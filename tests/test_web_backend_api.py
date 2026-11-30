@@ -369,5 +369,25 @@ vm.runInContext(appCode, sandbox);
         finally:
             web_api._window_actions.update(orig)
 
+    def test_frontend_liquid_glass_tr_structure_and_assets(self):
+        bg_resp = self.client.get("/assets/tr-sky-bg.jpg")
+        self.assertEqual(bg_resp.status_code, 200)
+        self.assertGreater(len(bg_resp.content), 10000)
+
+        html_resp = self.client.get("/")
+        self.assertEqual(html_resp.status_code, 200)
+        self.assertIn("Sảnh VPN", html_resp.text)
+        self.assertIn("Nhật ký", html_resp.text)
+        self.assertNotIn("Hạn chế", html_resp.text)
+        self.assertIn("tabBtnVpn", html_resp.text)
+        self.assertIn("tabBtnLogs", html_resp.text)
+        self.assertIn("btnHudCloseTray", html_resp.text)
+        self.assertIn("btnHudMinimize", html_resp.text)
+
+        css_resp = self.client.get("/style.css")
+        self.assertEqual(css_resp.status_code, 200)
+        self.assertIn("tr-sky-bg.jpg", css_resp.text)
+        self.assertIn("backdrop-filter", css_resp.text)
+
 if __name__ == "__main__":
     unittest.main()
