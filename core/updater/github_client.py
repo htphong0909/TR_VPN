@@ -14,6 +14,7 @@ from core.updater.state import is_in_cooldown, is_protected_path, is_repo_ignore
 
 _USER_AGENT = "AutoKoreaVPN-Updater/3.1"
 _COMMIT_SHA_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+CRITICAL_RELEASE_FILES = ("main_app.py", "core/updater/__init__.py", "update_manifest.json")
 
 
 class GitHubUnavailableError(RuntimeError):
@@ -293,6 +294,7 @@ def download_and_verify_zip_to_staging(
     opener: Optional[Callable[..., Any]] = None,
     timeout: float = 15.0,
     max_retries: int = 3,
+    required_files: tuple[str, ...] = CRITICAL_RELEASE_FILES,
 ) -> StagedUpdate:
     """Download commit ZIP into staging_root/<commit_sha> and run 4-layer verification."""
     safe_sha = _validate_commit_sha(commit_sha, exc_cls=StagingVerificationError)
@@ -311,6 +313,13 @@ def download_and_verify_zip_to_staging(
 
     if not expected_blobs:
         raise StagingVerificationError("Cây GitHub không có tệp hợp lệ.")
+
+    norm_required = [normalize_rel_path(r) for r in (required_files or ()) if normalize_rel_path(r)]
+    missing_required = [r for r in norm_required if r not in expected_blobs]
+    if missing_required:
+        raise StagingVerificationError(
+            f"Gói trên GitHub chưa đầy đủ (thiếu tệp phát hành bắt buộc: {', '.join(missing_required)})."
+        )
 
     real_staging_root = os.path.realpath(staging_root)
     staging_dir = os.path.realpath(os.path.join(real_staging_root, safe_sha))
@@ -356,9 +365,11 @@ def download_and_verify_zip_to_staging(
                 "sha256": compute_sha256(fpath),
             })
 
-        # Lớp 4: Nếu có update_manifest.json trong gói mới thì kiểm tra tiếp SHA-256
+        # Lớp 4: Kiểm tra SHA-256 trong update_manifest.json của gói mới
         new_manifest_path = os.path.join(extracted_dir, "update_manifest.json")
         new_manifest: Optional[dict[str, Any]] = None
+        if "update_manifest.json" in norm_required and not os.path.isfile(new_manifest_path):
+            raise StagingVerificationError("Gói cập nhật thiếu update_manifest.json.")
         if os.path.isfile(new_manifest_path):
             try:
                 with open(new_manifest_path, "r", encoding="utf-8-sig") as f:

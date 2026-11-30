@@ -494,6 +494,60 @@ class TestUpdaterApply(unittest.TestCase):
         self.assertTrue(bool(state["last_error"]))
         self.assertEqual(state["failed_commit_cooldown"], {"commit": None, "until": 0})
 
+    def test_build_swap_plan_and_ps_reject_deleting_critical_bootstrap_files(self):
+        self._write(self.app_dir, "main_app.py", b"keep_me\n")
+        self._write(self.app_dir, "AutoKoreaVPN.exe", b"MZ")
+        lic = self._write(self.extracted_dir, "LICENSE", b"Apache\n")
+        staged = StagedUpdate(
+            commit_sha="e8fa19a8",
+            etag='"e1"',
+            staging_dir=self.staging_dir,
+            extracted_dir=self.extracted_dir,
+            copy_files=[{"path": "LICENSE", **lic}],
+            new_manifest=None,
+        )
+        old_manifest = {
+            "files": {
+                "main_app.py": {"size": 8, "sha256": "a" * 64},
+                "AutoKoreaVPN.exe": {"size": 2, "sha256": "b" * 64},
+            }
+        }
+        with self.assertRaises(ValueError):
+            build_swap_plan(self.app_dir, staged, old_manifest, relaunch_cmd=None, parent_pid=0)
+
+        crafted_plan = {
+            "parent_pid": 0,
+            "app_dir": self.app_dir,
+            "extracted_dir": self.extracted_dir,
+            "staging_dir": self.staging_dir,
+            "backup_root": os.path.join(self.app_dir, ".update_backup"),
+            "backup_dir": os.path.join(self.app_dir, ".update_backup", "t_crit"),
+            "state_path": os.path.join(self.app_dir, "update_state.json"),
+            "commit_sha": "e8fa19a8",
+            "etag": '"e1"',
+            "copy_files": [{"path": "LICENSE", **lic}],
+            "delete_files": ["main_app.py"],
+            "relaunch_exe": None,
+            "relaunch_args": [],
+            "cooldown_seconds": 3600,
+        }
+        ps_dir = os.path.join(self.root, "ps_reject_crit")
+        os.makedirs(ps_dir, exist_ok=True)
+        plan_path = os.path.join(ps_dir, "swap_plan.json")
+        ps1_path = os.path.join(ps_dir, "apply_update.ps1")
+        with open(plan_path, "w", encoding="utf-8") as f:
+            json.dump(crafted_plan, f, indent=2)
+        with open(ps1_path, "w", encoding="utf-8") as f:
+            f.write(render_apply_script())
+        proc = subprocess.run(
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ps1_path, "-PlanPath", plan_path],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertEqual(self._read_bytes(self.app_dir, "main_app.py"), b"keep_me\n")
+
 
 if __name__ == "__main__":
     unittest.main()

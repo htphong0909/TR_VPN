@@ -114,12 +114,12 @@
       "sha256": "9ea2b8421ee69b093760aed748cff766ac03761241e4f0eb7f75e9649a3d7bab"
     },
     "core/updater/apply.py": {
-      "size": 17463,
-      "sha256": "c814cf460fdfb5089c4fc9d6d21462ee1883ba999edafec6cbb47db3f9032c32"
+      "size": 18542,
+      "sha256": "b2481732167d2174033e5112cd69347d4c4b4d7f874d2fb06da04ff8405f64e3"
     },
     "core/updater/github_client.py": {
-      "size": 16449,
-      "sha256": "64fc084ff05fa19965b0b09503855fab45874cb1910484b97fdac4235833125a"
+      "size": 17155,
+      "sha256": "14c537f2852594000d3a3e4cedf057b6a45e5fc908be6207f583f3381b7e3d84"
     },
     "core/updater/integrity.py": {
       "size": 8395,
@@ -266,12 +266,12 @@
       "sha256": "d2c7b286d710b677fc49a4a808749ad5d0749e4dee66c5702807f12864e3cb45"
     },
     "tests/test_updater_apply.py": {
-      "size": 22634,
-      "sha256": "7f6a2fe84f83cfed7f58d47afb0cabd02a710b24d12d0ab50ef86a6c29f137d6"
+      "size": 25028,
+      "sha256": "063193ff19077b4e06881998cc0c1693af582f3cdbd4775517902d50c61a004f"
     },
     "tests/test_updater_github_client.py": {
-      "size": 16809,
-      "sha256": "cb96489b6e89318536e0d23d7c35892d0e9440382215fc09183663b1ff8f284d"
+      "size": 18511,
+      "sha256": "383572053efadba6a3161333dd566537e21ef96ad150ee783a96eb27826b3734"
     },
     "tests/test_updater_integrity.py": {
       "size": 8490,

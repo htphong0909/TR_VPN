@@ -173,7 +173,14 @@ class TestUpdaterGitHubClient(unittest.TestCase):
             return _FakeResp(zip_bytes, headers={"Content-Length": str(len(zip_bytes))})
 
         staging_root = os.path.join(self.base_dir, ".update_staging")
-        staged = download_and_verify_zip_to_staging("htphong0909/TR_VPN", "sha_v2", tree, staging_root, opener=flaky_opener)
+        staged = download_and_verify_zip_to_staging(
+            "htphong0909/TR_VPN",
+            "sha_v2",
+            tree,
+            staging_root,
+            opener=flaky_opener,
+            required_files=("main_app.py", "update_manifest.json"),
+        )
         self.assertEqual(staged.commit_sha, "sha_v2")
         self.assertEqual(len(staged.copy_files), 2)
         self.assertTrue(os.path.isfile(os.path.join(staged.extracted_dir, "main_app.py")))
@@ -188,6 +195,7 @@ class TestUpdaterGitHubClient(unittest.TestCase):
             download_and_verify_zip_to_staging(
                 "htphong0909/TR_VPN", "sha_bad", bad_tree, staging_root,
                 opener=lambda req, timeout=0: _FakeResp(bad_zip), max_retries=1,
+                required_files=("main_app.py", "update_manifest.json"),
             )
         self.assertFalse(os.path.exists(os.path.join(staging_root, "sha_bad")))
 
@@ -197,6 +205,7 @@ class TestUpdaterGitHubClient(unittest.TestCase):
             download_and_verify_zip_to_staging(
                 "htphong0909/TR_VPN", "sha_slip", bad_tree, staging_root,
                 opener=lambda req, timeout=0: _FakeResp(slip_zip), max_retries=1,
+                required_files=("main_app.py", "update_manifest.json"),
             )
         self.assertFalse(os.path.exists(os.path.join(staging_root, "sha_slip")))
 
@@ -220,6 +229,7 @@ class TestUpdaterGitHubClient(unittest.TestCase):
             download_and_verify_zip_to_staging(
                 "htphong0909/TR_VPN", "sha_l4_bad", tree_mismatch, staging_root,
                 opener=lambda req, timeout=0: _FakeResp(zip_mismatch), max_retries=1,
+                required_files=("main_app.py", "update_manifest.json"),
             )
         self.assertFalse(os.path.exists(os.path.join(staging_root, "sha_l4_bad")))
 
@@ -236,6 +246,7 @@ class TestUpdaterGitHubClient(unittest.TestCase):
             download_and_verify_zip_to_staging(
                 "htphong0909/TR_VPN", "sha_l4_list", tree_list, staging_root,
                 opener=lambda req, timeout=0: _FakeResp(zip_list), max_retries=1,
+                required_files=("main_app.py", "update_manifest.json"),
             )
         self.assertFalse(os.path.exists(os.path.join(staging_root, "sha_l4_list")))
 
@@ -269,6 +280,7 @@ class TestUpdaterGitHubClient(unittest.TestCase):
         staged = download_and_verify_zip_to_staging(
             "htphong0909/TR_VPN", "sha_dir", tree_dir, staging_root,
             opener=lambda req, timeout=0: _FakeResp(buf.getvalue()), max_retries=1,
+            required_files=(),
         )
         self.assertTrue(os.path.isfile(os.path.join(staged.extracted_dir, "sub", "mod.py")))
 
@@ -289,6 +301,7 @@ class TestUpdaterGitHubClient(unittest.TestCase):
             download_and_verify_zip_to_staging(
                 "htphong0909/TR_VPN", "sha_extra", tree, staging_root,
                 opener=lambda req, timeout=0: _FakeResp(zip_with_extra), max_retries=1,
+                required_files=("main_app.py",),
             )
         self.assertFalse(os.path.exists(os.path.join(staging_root, "sha_extra")))
 
@@ -336,6 +349,7 @@ class TestUpdaterGitHubClient(unittest.TestCase):
             download_and_verify_zip_to_staging(
                 "htphong0909/TR_VPN", "sha_retry", tree, staging_root,
                 opener=always_truncated, max_retries=2,
+                required_files=("main_app.py",),
             )
         self.assertEqual(attempts["n"], 2)
 
@@ -344,6 +358,7 @@ class TestUpdaterGitHubClient(unittest.TestCase):
             download_and_verify_zip_to_staging(
                 "htphong0909/TR_VPN", "sha_nonzip", tree, staging_root,
                 opener=lambda req, timeout=0: _FakeResp(b"not a zip archive"), max_retries=1,
+                required_files=("main_app.py",),
             )
 
         # Corrupt CRC-32 inside a stored ZIP entry
@@ -357,7 +372,33 @@ class TestUpdaterGitHubClient(unittest.TestCase):
             download_and_verify_zip_to_staging(
                 "htphong0909/TR_VPN", "sha_crc", tree, staging_root,
                 opener=lambda req, timeout=0: _FakeResp(bytes(corrupt_zip)), max_retries=1,
+                required_files=("main_app.py",),
             )
+
+    def test_download_rejects_incomplete_remote_repo_like_license_only(self):
+        staging_root = os.path.join(self.base_dir, ".update_staging")
+        license_bytes = b"Apache License 2.0\n"
+        license_only_tree = GitTreeResult(
+            status="ok",
+            commit_sha="e8fa19a81bfc20ec16f9d71a7f141680533c9ddc",
+            etag='"e-license"',
+            blobs={"LICENSE": {"sha": _git_blob_sha1(license_bytes), "size": len(license_bytes)}},
+        )
+        downloads = {"n": 0}
+        def count_opener(req, timeout=0):
+            downloads["n"] += 1
+            return _FakeResp(_make_github_zip("TR_VPN-e8fa", {"LICENSE": license_bytes}))
+
+        with self.assertRaises(StagingVerificationError):
+            download_and_verify_zip_to_staging(
+                "htphong0909/TR_VPN",
+                license_only_tree.commit_sha,
+                license_only_tree,
+                staging_root,
+                opener=count_opener,
+                max_retries=1,
+            )
+        self.assertEqual(downloads["n"], 0)
 
 
 if __name__ == "__main__":

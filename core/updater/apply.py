@@ -11,6 +11,15 @@ from core.updater.github_client import StagedUpdate
 from core.updater.state import PROTECTED_PREFIXES, STATE_FILENAME, is_protected_path, normalize_rel_path
 
 _BACKUP_TAG_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+CRITICAL_BOOTSTRAP_FILES = (
+    "main_app.py",
+    "AutoKoreaVPN.exe",
+    "core/updater/__init__.py",
+    "core/updater/runner.py",
+    "core/updater/apply.py",
+    "update_manifest.json",
+)
+_CRITICAL_DELETE_BLOCKSET = frozenset(p.lower() for p in CRITICAL_BOOTSTRAP_FILES)
 
 
 def _validate_backup_tag(tag: str) -> str:
@@ -86,6 +95,9 @@ def build_swap_plan(
         p for p in old_paths - new_paths
         if p and not is_protected_path(p)
     )
+    forbidden_deletes = [p for p in delete_files if p.lower() in _CRITICAL_DELETE_BLOCKSET]
+    if forbidden_deletes:
+        raise ValueError(f"Kế hoạch cập nhật không được phép xóa tệp khởi động cốt lõi: {', '.join(forbidden_deletes)}")
 
     tag = _validate_backup_tag(backup_tag) if backup_tag is not None else time.strftime("%Y%m%d_%H%M%S")
     backup_root = os.path.join(app_dir, ".update_backup")
@@ -122,6 +134,7 @@ def build_swap_plan(
 def render_apply_script() -> str:
     """Render the detached PowerShell 5.1 atomic swap and rollback script (pure ASCII)."""
     ps_protected = ", ".join("'" + p.replace("'", "''") + "'" for p in PROTECTED_PREFIXES)
+    ps_critical = ", ".join("'" + p.lower().replace("'", "''") + "'" for p in CRITICAL_BOOTSTRAP_FILES)
     return (
         r"""param(
     [Parameter(Mandatory=$true)][string]$PlanPath
@@ -131,6 +144,9 @@ $ErrorActionPreference = 'Stop'
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $protectedPrefixes = @("""
         + ps_protected
+        + r""")
+$criticalDeleteFiles = @("""
+        + ps_critical
         + r""")
 
 function Read-JsonFile([string]$p) {
@@ -245,6 +261,9 @@ try {
         foreach ($del in @($plan.delete_files)) {
             if ($null -eq $del) { continue }
             $safeDel = Assert-SafeRelPath $appDir ([string]$del) "delete_files"
+            if ($criticalDeleteFiles -contains $safeDel.ToLowerInvariant()) {
+                throw "Refusing to delete critical bootstrap file: $safeDel"
+            }
             [void]$validatedDeletes.Add($safeDel)
         }
     }
@@ -418,7 +437,9 @@ def _validate_plan_for_launch(plan: dict[str, Any]) -> None:
     if not isinstance(delete_files, list):
         raise ValueError("plan.delete_files phải là list.")
     for rel in delete_files:
-        _validate_rel_path(rel, app_dir, "delete_files", reject_protected=True)
+        norm_del = _validate_rel_path(rel, app_dir, "delete_files", reject_protected=True)
+        if norm_del.lower() in _CRITICAL_DELETE_BLOCKSET:
+            raise ValueError(f"Kế hoạch cập nhật không được phép xóa tệp khởi động cốt lõi: {norm_del}")
 
 
 def launch_apply_helper(
