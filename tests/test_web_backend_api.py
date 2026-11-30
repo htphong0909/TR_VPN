@@ -389,5 +389,147 @@ vm.runInContext(appCode, sandbox);
         self.assertIn("tr-sky-bg.jpg", css_resp.text)
         self.assertIn("backdrop-filter", css_resp.text)
 
+    def test_frontend_preferences_tabs_and_window_actions_behavior(self):
+        import json
+        import shutil
+        import subprocess
+
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is not available")
+
+        app_js = self.client.get("/app.js").text
+        driver = r"""
+const vm = require("vm");
+const appCode = process.argv[1];
+function makeNode(tag) {
+    return {
+        tag,
+        colSpan: 1,
+        className: "",
+        style: {},
+        hidden: false,
+        disabled: false,
+        checked: false,
+        value: "",
+        dataset: {},
+        _text: "",
+        children: [],
+        _listeners: {},
+        classList: {
+            _set: new Set(),
+            add(c) { this._set.add(c); },
+            remove(c) { this._set.delete(c); },
+            toggle(c, force) { force ? this._set.add(c) : this._set.delete(c); },
+            contains(c) { return this._set.has(c); },
+        },
+        get textContent() { return this._text + this.children.map(c => c.textContent).join(""); },
+        set textContent(v) { this._text = String(v); this.children = []; },
+        appendChild(c) { this.children.push(c); },
+        addEventListener(ev, fn) { (this._listeners[ev] = this._listeners[ev] || []).push(fn); },
+        dispatch(ev) { (this._listeners[ev] || []).forEach(fn => fn({ target: this, currentTarget: this })); },
+    };
+}
+const chkProxy = makeNode("input");
+chkProxy.checked = true;
+const radios = ["msedge.exe", "chrome.exe", "firefox.exe"].map(v => {
+    const r = makeNode("input");
+    r.value = v;
+    r.checked = (v === "msedge.exe");
+    return r;
+});
+const tabBtnVpn = makeNode("button");
+const tabBtnLogs = makeNode("button");
+const viewVpnLobby = makeNode("section");
+const viewLogs = makeNode("section");
+viewLogs.hidden = true;
+const elements = {
+    chkProxyMode: chkProxy,
+    browserOptions: { style: {}, querySelectorAll: () => radios },
+    tabBtnVpn,
+    tabBtnLogs,
+    viewVpnLobby,
+    viewLogs,
+    serverTableBody: makeNode("tbody"),
+    consoleOutput: makeNode("div"),
+    liveLogTicker: makeNode("span"),
+    footerBrowserLabel: makeNode("strong"),
+    btnHudCloseTray: makeNode("button"),
+    btnHudMinimize: makeNode("button"),
+    btnHudRefresh: makeNode("button"),
+    btnAutoConnect: makeNode("button"),
+    btnDisconnect: makeNode("button"),
+    btnReloadServers: makeNode("button"),
+    btnClearLogs: makeNode("button"),
+    btnOpenLogsTab: makeNode("button"),
+    btnPortalRhaon: makeNode("button"),
+    btnPortalHangame: makeNode("button"),
+    btnCheckUpdate: makeNode("button"),
+    versionTag: makeNode("span"),
+    serverSearchInput: makeNode("input"),
+    filterAll: makeNode("button"),
+    filterTcp: makeNode("button"),
+    filterFast: makeNode("button"),
+};
+const calls = [];
+const sandbox = {
+    console,
+    setTimeout,
+    setInterval: () => 0,
+    alert: () => {},
+    EventSource: function() { return {}; },
+    document: {
+        addEventListener: () => {},
+        getElementById: (id) => elements[id] || null,
+        createElement: makeNode,
+        querySelector: (sel) => sel.includes("browser") ? radios.find(r => r.checked) || null : null,
+        querySelectorAll: (sel) => sel.includes("browser") ? radios : [],
+    },
+    fetch: async (url, opts) => {
+        calls.push({ url, method: (opts && opts.method) || "GET", body: opts && opts.body });
+        if (url.endsWith("/api/preferences") && (!opts || opts.method !== "PUT")) {
+            return { ok: true, json: async () => ({ browser: "chrome.exe", mode: "global" }) };
+        }
+        if (url.endsWith("/api/preferences") && opts && opts.method === "PUT") {
+            return { ok: true, json: async () => JSON.parse(opts.body) };
+        }
+        return { ok: true, json: async () => ({}) };
+    },
+};
+vm.createContext(sandbox);
+vm.runInContext(appCode, sandbox);
+(async () => {
+    await sandbox.loadPreferences();
+    const afterLoad = {
+        proxyChecked: chkProxy.checked,
+        chromeChecked: radios[1].checked,
+        footerText: elements.footerBrowserLabel.textContent,
+    };
+    radios[1].checked = false;
+    radios[2].checked = true;
+    await sandbox.savePreferences();
+    sandbox.switchMainTab("logs");
+    const logsOpen = { lobbyHidden: viewVpnLobby.hidden, logsHidden: viewLogs.hidden };
+    sandbox.switchMainTab("vpn");
+    const vpnOpen = { lobbyHidden: viewVpnLobby.hidden, logsHidden: viewLogs.hidden };
+    await sandbox.triggerWindowAction("/api/window/hide");
+    console.log(JSON.stringify({ afterLoad, logsOpen, vpnOpen, calls }));
+})();
+"""
+        proc = subprocess.run([node, "-e", driver, app_js], capture_output=True, text=True, check=True, timeout=10)
+        out = json.loads(proc.stdout.strip())
+        self.assertFalse(out["afterLoad"]["proxyChecked"])
+        self.assertTrue(out["afterLoad"]["chromeChecked"])
+        self.assertIn("Chrome", out["afterLoad"]["footerText"])
+        self.assertTrue(out["logsOpen"]["lobbyHidden"])
+        self.assertFalse(out["logsOpen"]["logsHidden"])
+        self.assertFalse(out["vpnOpen"]["lobbyHidden"])
+        self.assertTrue(out["vpnOpen"]["logsHidden"])
+        put_calls = [c for c in out["calls"] if c["url"].endswith("/api/preferences") and c["method"] == "PUT"]
+        self.assertEqual(len(put_calls), 1)
+        self.assertEqual(json.loads(put_calls[0]["body"]), {"browser": "firefox.exe", "mode": "global"})
+        hide_calls = [c for c in out["calls"] if c["url"].endswith("/api/window/hide") and c["method"] == "POST"]
+        self.assertEqual(len(hide_calls), 1)
+
 if __name__ == "__main__":
     unittest.main()

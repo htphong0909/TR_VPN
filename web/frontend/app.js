@@ -1,39 +1,176 @@
 const API_BASE = "";
 
 let currentState = "DISCONNECTED";
+let allServersCache = [];
+let activeServerFilter = "all";
 
-document.addEventListener("DOMContentLoaded", () => {
+const BROWSER_LABELS = {
+    "msedge.exe": "Edge",
+    "chrome.exe": "Chrome",
+    "firefox.exe": "Firefox",
+};
+
+document.addEventListener("DOMContentLoaded", async () => {
+    bindUIEvents();
     initLogStream();
     startStatusPolling();
+    await loadPreferences();
     loadServers();
     loadUpdateStatus();
-    const btnUpdate = document.getElementById("btnCheckUpdate");
-    if (btnUpdate) {
-        btnUpdate.addEventListener("click", handleCheckUpdate);
-    }
 });
+
+function bindUIEvents() {
+    const bindClick = (id, handler) => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener("click", handler);
+    };
+
+    bindClick("tabBtnVpn", () => switchMainTab("vpn"));
+    bindClick("tabBtnLogs", () => switchMainTab("logs"));
+    bindClick("btnOpenLogsTab", () => switchMainTab("logs"));
+    bindClick("btnHudRefresh", () => reloadServers());
+    bindClick("btnHudMinimize", () => triggerWindowAction("/api/window/minimize"));
+    bindClick("btnHudCloseTray", () => triggerWindowAction("/api/window/hide"));
+    bindClick("btnAutoConnect", () => handleAutoConnect());
+    bindClick("btnDisconnect", () => handleDisconnect());
+    bindClick("btnReloadServers", () => reloadServers());
+    bindClick("btnClearLogs", () => clearLogs());
+    bindClick("btnCheckUpdate", () => handleCheckUpdate());
+
+    ["btnPortalRhaon", "btnPortalHangame"].forEach((id) => {
+        const btn = document.getElementById(id);
+        if (btn) {
+            btn.addEventListener("click", () => {
+                const url = btn.dataset ? btn.dataset.url : btn.getAttribute("data-url");
+                if (url) launchWebsite(url);
+            });
+        }
+    });
+
+    const chkProxy = document.getElementById("chkProxyMode");
+    if (chkProxy) {
+        chkProxy.addEventListener("change", () => {
+            toggleProxyOptions();
+            savePreferences();
+        });
+    }
+
+    document.querySelectorAll('input[name="browser"]').forEach((radio) => {
+        radio.addEventListener("change", () => {
+            updateBrowserFooterLabel();
+            savePreferences();
+        });
+    });
+
+    ["filterAll", "filterTcp", "filterFast"].forEach((id) => {
+        const pill = document.getElementById(id);
+        if (pill) {
+            pill.addEventListener("click", () => {
+                activeServerFilter = (pill.dataset && pill.dataset.filter) || "all";
+                ["filterAll", "filterTcp", "filterFast"].forEach((pid) => {
+                    const el = document.getElementById(pid);
+                    if (el && el.classList) el.classList.toggle("active", pid === id);
+                });
+                applyServerFilters();
+            });
+        }
+    });
+
+    const searchInput = document.getElementById("serverSearchInput");
+    if (searchInput) {
+        searchInput.addEventListener("input", () => applyServerFilters());
+    }
+}
+
+function switchMainTab(tab) {
+    const isLogs = tab === "logs";
+    const tabVpn = document.getElementById("tabBtnVpn");
+    const tabLogs = document.getElementById("tabBtnLogs");
+    const viewVpn = document.getElementById("viewVpnLobby");
+    const viewLogs = document.getElementById("viewLogs");
+
+    if (tabVpn && tabVpn.classList) tabVpn.classList.toggle("active", !isLogs);
+    if (tabLogs && tabLogs.classList) tabLogs.classList.toggle("active", isLogs);
+    if (viewVpn) viewVpn.hidden = isLogs;
+    if (viewLogs) viewLogs.hidden = !isLogs;
+}
+
+function updateBrowserFooterLabel() {
+    const label = document.getElementById("footerBrowserLabel");
+    if (!label) return;
+    const { browser } = getSelectedOptions();
+    label.textContent = BROWSER_LABELS[browser] || browser;
+}
+
+async function loadPreferences() {
+    try {
+        const resp = await fetch(`${API_BASE}/api/preferences`);
+        if (!resp.ok) return;
+        const prefs = await resp.json();
+        const chkProxy = document.getElementById("chkProxyMode");
+        if (chkProxy && prefs.mode) {
+            chkProxy.checked = prefs.mode !== "global";
+        }
+        if (prefs.browser) {
+            document.querySelectorAll('input[name="browser"]').forEach((r) => {
+                r.checked = r.value === prefs.browser;
+            });
+        }
+        toggleProxyOptions();
+        updateBrowserFooterLabel();
+    } catch (e) {
+        console.error("Load preferences failed:", e);
+    }
+}
+
+async function savePreferences() {
+    const { mode, browser } = getSelectedOptions();
+    updateBrowserFooterLabel();
+    try {
+        await fetch(`${API_BASE}/api/preferences`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ mode, browser }),
+        });
+    } catch (e) {
+        console.error("Save preferences failed:", e);
+    }
+}
+
+async function triggerWindowAction(endpoint) {
+    try {
+        await fetch(`${API_BASE}${endpoint}`, { method: "POST" });
+    } catch (e) {
+        console.error("Window action failed:", e);
+    }
+}
 
 // SSE Log Stream
 function initLogStream() {
     const consoleBox = document.getElementById("consoleOutput");
+    const ticker = document.getElementById("liveLogTicker");
     const evtSource = new EventSource(`${API_BASE}/api/logs/stream`);
 
     evtSource.onmessage = (event) => {
         const line = event.data;
+        if (ticker) {
+            ticker.textContent = line;
+        }
+        if (!consoleBox) return;
+
         const p = document.createElement("div");
         p.textContent = line;
-        
-        // Color highlighting based on keywords
+
         if (line.includes("✅") || line.includes("🎉") || line.includes("THÀNH CÔNG") || line.includes("[+]")) {
-            p.style.color = "#34d399";
+            p.style.color = "#047857";
         } else if (line.includes("❌") || line.includes("Lỗi") || line.includes("Thất bại")) {
-            p.style.color = "#f87171";
+            p.style.color = "#dc2626";
         } else if (line.includes("⚠️") || line.includes("CẢNH BÁO")) {
-            p.style.color = "#fbbf24";
+            p.style.color = "#d97706";
         } else if (line.includes("🚀") || line.includes("⚙️") || line.includes("---")) {
-            p.style.color = "#38bdf8";
+            p.style.color = "#0369a1";
         }
-        
+
         consoleBox.appendChild(p);
         consoleBox.scrollTop = consoleBox.scrollHeight;
     };
@@ -44,7 +181,8 @@ function initLogStream() {
 }
 
 function clearLogs() {
-    document.getElementById("consoleOutput").innerHTML = "";
+    const consoleBox = document.getElementById("consoleOutput");
+    if (consoleBox) consoleBox.textContent = "";
 }
 
 // Status Polling
@@ -60,6 +198,44 @@ function startStatusPolling() {
             console.error("Status poll failed:", e);
         }
     }, 1500);
+}
+
+function updateTelemetryCard(data) {
+    const hostEl = document.getElementById("telemetryHost");
+    const chipEl = document.getElementById("telemetryStateChip");
+    const speedBar = document.getElementById("telemetrySpeedBar");
+    const speedVal = document.getElementById("telemetrySpeedVal");
+    const rttBar = document.getElementById("telemetryRttBar");
+    const rttVal = document.getElementById("telemetryRttVal");
+    if (!hostEl) return;
+
+    const matched = data.host
+        ? allServersCache.find((s) => s.hostname === data.host)
+        : allServersCache.find((s) => s.reachable !== false);
+
+    hostEl.textContent = data.host || (matched ? `Gợi ý: ${matched.hostname}` : "Chưa chọn máy chủ");
+    if (chipEl) {
+        if (data.state === "CONNECTED") {
+            chipEl.textContent = data.healthy === false ? "Cảnh báo" : "Đang bảo vệ";
+        } else if (data.state === "CONNECTING" || data.state === "RECONNECTING") {
+            chipEl.textContent = "Đang xử lý";
+        } else {
+            chipEl.textContent = "Sẵn sàng";
+        }
+    }
+    if (matched) {
+        const spd = Number(matched.speed || 0);
+        const rtt = matched.real_rtt_ms != null ? Number(matched.real_rtt_ms) : Number(matched.ping || 0);
+        if (speedVal) speedVal.textContent = `${spd} Mbps`;
+        if (speedBar) speedBar.style.width = `${Math.min(100, Math.max(8, (spd / 400) * 100))}%`;
+        if (rttVal) rttVal.textContent = rtt ? `${rtt} ms` : "--";
+        if (rttBar) rttBar.style.width = `${Math.min(100, Math.max(10, 100 - (rtt / 300) * 100))}%`;
+    } else {
+        if (speedVal) speedVal.textContent = "--";
+        if (speedBar) speedBar.style.width = "0%";
+        if (rttVal) rttVal.textContent = "--";
+        if (rttBar) rttBar.style.width = "0%";
+    }
 }
 
 function updateUIState(data) {
@@ -91,40 +267,42 @@ function updateUIState(data) {
             : `ĐÃ KẾT NỐI: ${data.host || "VPN"}`;
         btnAuto.disabled = true;
         btnDisc.disabled = false;
-        btnDisc.textContent = "🛑 NGẮT KẾT NỐI AN TOÀN";
-        badgeVpn.textContent = `VPN IP: ${data.vpn_ip || "10.211.x.x"}`;
-        badgeVpn.style.color = degraded ? "#fbbf24" : "#34d399";
+        btnDisc.textContent = "Ngắt kết nối an toàn";
+        badgeVpn.textContent = `VPN: ${data.vpn_ip || "10.211.x.x"}`;
+        badgeVpn.style.color = degraded ? "#b45309" : "#047857";
     } else if (data.state === "RECONNECTING") {
         dot.classList.add("reconnecting");
-        label.textContent = `ĐANG TỰ ĐỘNG CHUYỂN SERVER... (${data.host || ""})`;
+        label.textContent = `ĐANG CHUYỂN SERVER... (${data.host || ""})`;
         btnAuto.disabled = true;
         btnDisc.disabled = false;
-        btnDisc.textContent = "⚠️ HỦY KẾT NỐI";
+        btnDisc.textContent = "Hủy kết nối";
         badgeVpn.textContent = "VPN: Đang phục hồi...";
-        badgeVpn.style.color = "#fbbf24";
+        badgeVpn.style.color = "#b45309";
     } else if (data.state === "CONNECTING") {
         dot.classList.add("connecting");
         label.textContent = `ĐANG KẾT NỐI... (${data.host || ""})`;
         btnAuto.disabled = true;
         btnDisc.disabled = false;
-        btnDisc.textContent = "⚠️ HỦY KẾT NỐI";
+        btnDisc.textContent = "Hủy kết nối";
         badgeVpn.textContent = "VPN: Đang cấu hình...";
-        badgeVpn.style.color = "#fbbf24";
+        badgeVpn.style.color = "#b45309";
     } else if (data.state === "DISCONNECTING") {
         dot.classList.add("connecting");
         label.textContent = "ĐANG NGẮT KẾT NỐI...";
         btnAuto.disabled = true;
         btnDisc.disabled = true;
-        btnDisc.textContent = "⏳ Đang ngắt...";
+        btnDisc.textContent = "Đang ngắt...";
         badgeVpn.textContent = "VPN: Đang dọn dẹp...";
     } else {
         label.textContent = "CHƯA KẾT NỐI";
         btnAuto.disabled = false;
         btnDisc.disabled = true;
-        btnDisc.textContent = "🛑 NGẮT KẾT NỐI AN TOÀN";
+        btnDisc.textContent = "Ngắt kết nối an toàn";
         badgeVpn.textContent = "VPN: Chưa kết nối";
-        badgeVpn.style.color = "#94a3b8";
+        badgeVpn.style.color = "#0369a1";
     }
+
+    updateTelemetryCard(data);
 }
 
 // Server List
@@ -137,11 +315,34 @@ function setServerTableStatus(message, isError = false) {
     td.colSpan = 6;
     td.className = "loading-cell";
     if (isError) {
-        td.style.color = "#f87171";
+        td.style.color = "#dc2626";
     }
     td.textContent = message;
     tr.appendChild(td);
     tbody.appendChild(tr);
+}
+
+function applyServerFilters() {
+    const searchInput = document.getElementById("serverSearchInput");
+    const q = searchInput ? String(searchInput.value || "").trim().toLowerCase() : "";
+
+    const filtered = allServersCache.filter((s) => {
+        if (activeServerFilter === "tcp" && String(s.proto || "").toLowerCase() !== "tcp") {
+            return false;
+        }
+        if (activeServerFilter === "fast") {
+            const rtt = s.real_rtt_ms != null ? Number(s.real_rtt_ms) : Number(s.ping || 999);
+            if (s.reachable === false || rtt >= 80) return false;
+        }
+        if (q) {
+            const host = String(s.hostname || "").toLowerCase();
+            const ip = String(s.ip || "").toLowerCase();
+            if (!host.includes(q) && !ip.includes(q)) return false;
+        }
+        return true;
+    });
+
+    renderServerTable(filtered);
 }
 
 async function fetchServerList(endpoint, fetchOptions = undefined) {
@@ -150,7 +351,8 @@ async function fetchServerList(endpoint, fetchOptions = undefined) {
         if (!resp.ok) {
             throw new Error(`HTTP ${resp.status}`);
         }
-        renderServerTable(await resp.json());
+        allServersCache = await resp.json();
+        applyServerFilters();
     } catch (e) {
         setServerTableStatus("Lỗi tải danh sách máy chủ. Vui lòng bấm Làm mới.", true);
     }
@@ -235,7 +437,8 @@ function renderServerTable(servers) {
 
 // Actions
 function getSelectedOptions() {
-    const isProxy = document.getElementById("chkProxyMode").checked;
+    const chk = document.getElementById("chkProxyMode");
+    const isProxy = chk ? chk.checked : true;
     const mode = isProxy ? "proxy" : "global";
     const browserRadio = document.querySelector('input[name="browser"]:checked');
     const browser = browserRadio ? browserRadio.value : "msedge.exe";
@@ -243,10 +446,12 @@ function getSelectedOptions() {
 }
 
 function toggleProxyOptions() {
-    const isProxy = document.getElementById("chkProxyMode").checked;
+    const chk = document.getElementById("chkProxyMode");
+    const isProxy = chk ? chk.checked : true;
     const options = document.getElementById("browserOptions");
-    options.style.opacity = isProxy ? "1" : "0.4";
-    options.querySelectorAll("input").forEach(i => i.disabled = !isProxy);
+    if (!options) return;
+    options.style.opacity = isProxy ? "1" : "0.45";
+    options.querySelectorAll("input").forEach((i) => { i.disabled = !isProxy; });
 }
 
 async function handleAutoConnect() {
@@ -255,7 +460,7 @@ async function handleAutoConnect() {
         await fetch(`${API_BASE}/api/connect`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ mode, browser })
+            body: JSON.stringify({ mode, browser }),
         });
     } catch (e) {
         alert("Lỗi gửi yêu cầu kết nối: " + e.message);
@@ -268,7 +473,7 @@ async function handleManualConnect(host) {
         await fetch(`${API_BASE}/api/connect`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ host, mode, browser })
+            body: JSON.stringify({ host, mode, browser }),
         });
     } catch (e) {
         alert("Lỗi gửi yêu cầu kết nối: " + e.message);
@@ -289,7 +494,7 @@ async function launchWebsite(url) {
         const resp = await fetch(`${API_BASE}/api/launch-website`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ url, browser })
+            body: JSON.stringify({ url, browser }),
         });
         if (!resp.ok) {
             const err = await resp.json().catch(() => ({}));
@@ -307,7 +512,7 @@ async function loadUpdateStatus() {
         const resp = await fetch(`${API_BASE}/api/update/status`);
         if (!resp.ok) return;
         const data = await resp.json();
-        const ver = data.version || "3.1";
+        const ver = data.version || "3.1.0";
         const commitPart = data.short_commit ? ` (${data.short_commit})` : "";
         const offlineNote = data.last_check_status === "offline" ? " • Offline" : "";
         tag.textContent = `v${ver}${commitPart}${offlineNote}`;
