@@ -112,8 +112,8 @@ Lớp điều phối `WindowTrayManager`:
   - `_force_exit: bool = False` (cờ phân biệt đóng tạm xuống khay với thoát hẳn).
 - **Xử lý sự kiện đóng cửa sổ (`on_window_closing`):**
   - Gắn vào `window.events.closing`.
-  - Nếu `_force_exit` là `False`: Gọi `hide_to_tray()` (`window.hide()` để ẩn hoàn toàn khỏi màn hình và taskbar) và **trả về `True`** để PyWebView hủy lệnh đóng form.
-  - Nếu `_force_exit` là `True`: Trả về `False` để cho phép đóng cửa sổ sạch sẽ.
+  - Nếu `_force_exit` là `False`: Gọi `hide_to_tray()` (`window.hide()` để ẩn hoàn toàn khỏi màn hình và taskbar) và **trả về `False`** để PyWebView (`Event.set()` hủy đóng khi handler trả `False`) giữ cửa sổ lại dưới khay.
+  - Nếu `_force_exit` là `True`: Trả về `True` để cho phép đóng cửa sổ sạch sẽ.
 - **Tương tác Icon Khay (`NotifyIcon`):**
   - Icon nạp từ `icon_app.ico` (fallback `SystemIcons.Application` nếu thiếu file).
   - **Click trái hoặc Double-click icon khay:** Gọi `restore_from_tray()` (`window.show()`, nếu đang minimized thì `window.restore()`).
