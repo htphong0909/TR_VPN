@@ -20,4 +20,5 @@ __pycache__/
 AGENTS.md
 GEMINI.md
 .superpowers/
+.worktrees/
 *.log
