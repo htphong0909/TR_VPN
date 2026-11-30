@@ -4,6 +4,7 @@ import time
 import ctypes
 import tempfile
 import atexit
+import urllib.request
 
 # Đảm bảo bảng mã UTF-8 trên console Windows
 if sys.platform == "win32":
@@ -40,6 +41,13 @@ def check_single_instance():
     ERROR_ALREADY_EXISTS = 183
     if last_error == ERROR_ALREADY_EXISTS:
         kernel32.CloseHandle(mutex)
+        try:
+            req = urllib.request.Request(f"{SERVER_URL}/api/window/show", data=b"", method="POST")
+            with urllib.request.urlopen(req, timeout=0.8) as resp:
+                if getattr(resp, "status", 200) == 200:
+                    return False
+        except Exception:
+            pass
         ctypes.windll.user32.MessageBoxW(0, "Ứng dụng Auto Korea VPN hiện đang chạy.", "Thông báo", 64)
         return False
     return True
@@ -122,10 +130,45 @@ def main():
         background_color="#0a0f1d"
     )
 
+    from core.desktop.tray import WindowTrayManager
+    from web.backend.api import register_window_actions
+
+    tray_holder = {"mgr": None}
+
+    def _shutdown_from_tray():
+        try:
+            controller.stop_watchdog()
+        finally:
+            try:
+                controller.cancel_or_disconnect(async_mode=False)
+            except Exception:
+                pass
+            emergency_cleanup()
+            server.should_exit = True
+
+    tray_mgr = WindowTrayManager(
+        window=window,
+        icon_path=os.path.join(base_dir, "icon_app.ico"),
+        status_provider=controller.get_status,
+        on_disconnect=lambda: controller.cancel_or_disconnect(async_mode=True),
+        on_exit=_shutdown_from_tray,
+    )
+    tray_holder["mgr"] = tray_mgr
+    register_window_actions(
+        show_cb=tray_mgr.restore_from_tray,
+        hide_cb=tray_mgr.hide_to_tray,
+        minimize_cb=tray_mgr.minimize_to_taskbar,
+        dispose_tray_cb=tray_mgr.dispose,
+    )
+    window.events.closing += tray_mgr.on_window_closing
+    window.events.shown += lambda: tray_mgr.attach_winforms_tray()
+
     try:
         webview.start(storage_path=storage_dir)
     finally:
         try:
+            if tray_holder["mgr"] is not None:
+                tray_holder["mgr"].dispose()
             controller.stop_watchdog()
         finally:
             emergency_cleanup()
