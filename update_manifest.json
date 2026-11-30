@@ -6,16 +6,16 @@
   "requirements_sha256": "d111f718ab0cac8d5b865fe5b6b46477ceb1b60ddf5712ad2b90c08f4edcd2ec",
   "files": {
     ".gitattributes": {
-      "size": 96,
-      "sha256": "95e337a1612cf8aa898d76a63e5b84f155992b0c8fecd9c5970e9278c22d6860"
+      "size": 122,
+      "sha256": "c9864d8bd86b87d9a7e41769bf4c58c885917a6aee11feddc08364893ee53be4"
     },
     ".github/workflows/update-manifest.yml": {
       "size": 786,
       "sha256": "41f8ffc9f969670405e38d6dbc121d6067638cacfd7d6aaa2df31e2d396dd2cf"
     },
     ".gitignore": {
-      "size": 395,
-      "sha256": "a8db803acb785cad1ae7d4cf1fa3e27875b39451acbc4a0aa924c73e250278df"
+      "size": 407,
+      "sha256": "a68ef3868ef9069cc1eef733c91c89df43fef8f793085fed18f5377b005fc08b"
     },
     "AutoKoreaVPN.exe": {
       "size": 74240,
@@ -93,6 +93,14 @@
       "size": 4414,
       "sha256": "031b869fd25beea90e8ec24bdca5e0604a2126b4da08424b0d821b1b21d71813"
     },
+    "core/desktop/__init__.py": {
+      "size": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "core/desktop/tray.py": {
+      "size": 9141,
+      "sha256": "de46d2b1460a9ff58e8de09a18da1594e20b224fcfcc961c52d86bce53d1db0d"
+    },
     "core/routing/__init__.py": {
       "size": 25,
       "sha256": "edbee01c3ab192acd6ce9527b87e8216fc0f27c71aa8c727c75f088d122db771"
@@ -146,8 +154,8 @@
       "sha256": "0370c3b8e36de9e0b4bbdf0d7ec500fec69d84a1d97b12a8c567f93f6b06c6ab"
     },
     "core/vpn/blacklist.py": {
-      "size": 1994,
-      "sha256": "aa795c69d15cf6c965dffa5b7ee2df7e2f90fa3cbc0558f252fcc75d0ad546ae"
+      "size": 4644,
+      "sha256": "a5d7ecd832507c54ccbfffeeb61dca04204db8333b2be56a584aec285dc819cc"
     },
     "core/vpn/egress.py": {
       "size": 1861,
@@ -173,6 +181,10 @@
       "size": 118965,
       "sha256": "98f63b5eeb4d13d096f00399a9999873faae28b20fd62842b20d096701bdb1ed"
     },
+    "docs/superpowers/plans/2026-11-30-tr-liquid-glass-tray.md": {
+      "size": 104124,
+      "sha256": "a89d18de9a4211331b9aa240ec4852e7263908cfb9c6f9562a5313dfeebbedfb"
+    },
     "docs/superpowers/specs/2026-11-27-vpn-optimization-design.md": {
       "size": 8583,
       "sha256": "fcba1c0302044e4794a3ae3499fe11b5ef6835a85c0061cf1b3472b067f3ca04"
@@ -180,6 +192,10 @@
     "docs/superpowers/specs/2026-11-29-github-auto-update-design.md": {
       "size": 17961,
       "sha256": "550b09686737fb9b0f77d982cc9088870c63c55afaec5b989d5c288176a97c98"
+    },
+    "docs/superpowers/specs/2026-11-30-tr-liquid-glass-tray-design.md": {
+      "size": 16115,
+      "sha256": "b57116fc9f1e111b26f569602b7587b99fe367bc52b13494bedc6b243688e6ff"
     },
     "drivers/ProxifierSetup.exe": {
       "size": 5498000,
@@ -198,8 +214,8 @@
       "sha256": "401398136a803131e471f1e1d7852bf10e7b72fd305ac090329ba777d1d1b138"
     },
     "main_app.py": {
-      "size": 4111,
-      "sha256": "cc09d6579c5c6c3cf86c6a11b0e7f020f568d30ba385a7ff5782edc67f0304b7"
+      "size": 5636,
+      "sha256": "71404d63289ef2f82cb91cd184427ce4c1108c4291e7dcce454809cf8f90bb2f"
     },
     "requirements.txt": {
       "size": 126,
@@ -249,9 +265,17 @@
       "size": 8426,
       "sha256": "3b3d21eab363732aabf3c0ee867994d974bf72dc98db90297108aa4cd8805764"
     },
+    "tests/test_preferences.py": {
+      "size": 3739,
+      "sha256": "de7989d80d56a15329022c22823fa6def3d024e355aa39f8e9c7d40ba9802cb2"
+    },
     "tests/test_standalone_shell.py": {
       "size": 5371,
       "sha256": "371998e8b063dc796539feb7dbab876d4a791983f6d3d075c66ce1ca1e712687"
+    },
+    "tests/test_tray_manager.py": {
+      "size": 9646,
+      "sha256": "0b7b1cdf0db6467f122e77b1b291d1aee349c25d19001133f99a7c9f2ca6321c"
     },
     "tests/test_unit_adapter.py": {
       "size": 4651,
@@ -290,8 +314,8 @@
       "sha256": "448364a8136b18704b68cbad21fae4bc3f65c7b2e6fcedbf5841481e846b0516"
     },
     "tests/test_web_backend_api.py": {
-      "size": 11393,
-      "sha256": "2496a7fd04ffda4e1269ef5a7ced7199c86b55b3b3e5d498d6538455bdc6e665"
+      "size": 22932,
+      "sha256": "127c143dbb02f6c7f0f0d5b79eff466a35bce506c03ec02855625e635feaa6e1"
     },
     "tools/__init__.py": {
       "size": 36,
@@ -310,8 +334,8 @@
       "sha256": "fb5d5f6f10d3a7fa08aaf309e8d1d07d107a535cadc76a352409578ed42b947c"
     },
     "web/backend/api.py": {
-      "size": 6319,
-      "sha256": "b62b285a678ba1461ce35a1c343151e1a0ec66823ee50ba90e4d9da2ba4264a2"
+      "size": 8179,
+      "sha256": "556011408f1a9aaa7fc34824b5158ad526cf2b47ee58aa1a0af4706ae89c73fb"
     },
     "web/backend/controller.py": {
       "size": 22379,
@@ -322,16 +346,20 @@
       "sha256": "0bf23d7245f4135f486aaa4ea57e73fa47774c291d7dce419914ed40cb032b7f"
     },
     "web/frontend/app.js": {
-      "size": 12401,
-      "sha256": "6d3d0a8fa415de5ba7465e8c64677d6064b6f9b757a5543959c58b32e67fe207"
+      "size": 19929,
+      "sha256": "dc6e28eab75cefd9424f1224e2d421623b18a9f26071f5de067a27d62aab1262"
+    },
+    "web/frontend/assets/tr-sky-bg.jpg": {
+      "size": 549212,
+      "sha256": "e1c05ce7c1f0c25df88a81debd672ba17e0ea9b017cabda503c26d409348ac77"
     },
     "web/frontend/index.html": {
-      "size": 6445,
-      "sha256": "d55281d1f5f3a39a871e1a8e372940f1907569091f80436f79c2366f162cac9b"
+      "size": 11642,
+      "sha256": "8782d51c6378a4da636485f3ef89296cf8baa18ee479cfe614c2d56f1b4958a4"
     },
     "web/frontend/style.css": {
-      "size": 11783,
-      "sha256": "b41396c75d26f0837178cb68160f6cda9d8e50d6dd4886ab1fe5d1fb492291e2"
+      "size": 19054,
+      "sha256": "c137d56fef453c2ac6d64f599503bc21905b88077678da10ad487f6d426e309c"
     }
   }
 }
