@@ -157,8 +157,8 @@ Lớp điều phối `WindowTrayManager`:
    - Lưu `chrome.exe` + `global`, tải lại từ đĩa vẫn giữ nguyên và không làm mất `last_connected` / `blacklist`.
    - Từ chối `browser` / `mode` không hợp lệ (`400` trên API).
 2. **Tray & Window Lifecycle (`tests/test_tray_manager.py`):**
-   - Kiểm tra `on_window_closing` trả về `True` và gọi `window.hide()` khi `_force_exit == False`.
-   - Kiểm tra `request_exit()` đặt `_force_exit = True`, ngắt VPN, dọn dẹp tray icon và cho phép đóng (`on_window_closing` trả `False`).
+   - Kiểm tra `on_window_closing` trả về `False` và gọi `window.hide()` khi `_force_exit == False`.
+   - Kiểm tra `request_exit()` đặt `_force_exit = True`, ngắt VPN, dọn dẹp tray icon và cho phép đóng (`on_window_closing` trả về `True`).
    - Kiểm tra `restore_from_tray()` gọi `window.show()` và `window.restore()`.
    - Kiểm tra `POST /api/window/show|hide|minimize` trên `TestClient` và hành vi `check_single_instance()` khi bản cũ đang chạy.
 3. **Frontend Liquid Glass & Tab Navigation (`tests/test_web_backend_api.py`):**
