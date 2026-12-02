@@ -1,8 +1,10 @@
 import hashlib
 import importlib
+import importlib.machinery
 import importlib.util
 import os
 import subprocess
+import sys
 import zlib
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
@@ -162,9 +164,16 @@ def verify_manifest_integrity(
 
 
 def _is_module_available(finder: Callable[[str], Any], mod: str) -> bool:
-    """Return True if finder locates mod without raising."""
+    """Return True if finder locates mod, handling loaded modules whose __spec__ is None (e.g. clr)."""
     try:
         return finder(mod) is not None
+    except ValueError:
+        if finder is importlib.util.find_spec:
+            return (
+                sys.modules.get(mod) is not None
+                or importlib.machinery.PathFinder.find_spec(mod) is not None
+            )
+        return False
     except Exception:
         return False
 
@@ -173,9 +182,10 @@ def verify_runtime_health(
     base_dir: str,
     state: dict[str, Any],
     repair_pip: bool = True,
-    runner: Callable[..., Any] = subprocess.run,
+    runner: Optional[Callable[..., Any]] = None,
     finder: Callable[[str], Any] = importlib.util.find_spec,
 ) -> RuntimeHealthReport:
+    run_cmd = runner or subprocess.run
     missing_rt: list[str] = []
     for rel in CRITICAL_RUNTIME_FILES:
         full = os.path.join(base_dir, *rel.split("/"))
@@ -199,7 +209,7 @@ def verify_runtime_health(
     if (missing_pkgs or req_changed) and repair_pip and os.path.isfile(req_path):
         py_exe = os.path.join(base_dir, "runtime", "python.exe")
         try:
-            proc = runner(
+            proc = run_cmd(
                 [py_exe, "-m", "pip", "install", "-r", req_path, "--no-warn-script-location"],
                 capture_output=True,
                 text=True,

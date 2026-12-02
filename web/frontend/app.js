@@ -65,12 +65,13 @@ function bindUIEvents() {
         });
     });
 
-    ["filterAll", "filterTcp", "filterFast"].forEach((id) => {
+    const filterIds = ["filterAll", "filterFast"];
+    filterIds.forEach((id) => {
         const pill = document.getElementById(id);
         if (pill) {
             pill.addEventListener("click", () => {
                 activeServerFilter = (pill.dataset && pill.dataset.filter) || "all";
-                ["filterAll", "filterTcp", "filterFast"].forEach((pid) => {
+                filterIds.forEach((pid) => {
                     const el = document.getElementById(pid);
                     if (el && el.classList) el.classList.toggle("active", pid === id);
                 });
@@ -78,11 +79,6 @@ function bindUIEvents() {
             });
         }
     });
-
-    const searchInput = document.getElementById("serverSearchInput");
-    if (searchInput) {
-        searchInput.addEventListener("input", () => applyServerFilters());
-    }
 }
 
 function switchMainTab(tab) {
@@ -354,21 +350,10 @@ function setServerTableStatus(message, isError = false) {
 }
 
 function applyServerFilters() {
-    const searchInput = document.getElementById("serverSearchInput");
-    const q = searchInput ? String(searchInput.value || "").trim().toLowerCase() : "";
-
     const filtered = allServersCache.filter((s) => {
-        if (activeServerFilter === "tcp" && String(s.proto || "").toLowerCase() !== "tcp") {
-            return false;
-        }
         if (activeServerFilter === "fast") {
             const rtt = s.real_rtt_ms != null ? Number(s.real_rtt_ms) : Number(s.ping || 999);
             if (s.reachable === false || rtt >= 80) return false;
-        }
-        if (q) {
-            const host = String(s.hostname || "").toLowerCase();
-            const ip = String(s.ip || "").toLowerCase();
-            if (!host.includes(q) && !ip.includes(q)) return false;
         }
         return true;
     });

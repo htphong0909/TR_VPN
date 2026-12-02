@@ -427,6 +427,12 @@ vm.runInContext(appCode, sandbox);
         self.assertIn("tabBtnLogs", html_resp.text)
         self.assertIn("btnHudCloseTray", html_resp.text)
         self.assertIn("btnHudMinimize", html_resp.text)
+        self.assertIn("filterAll", html_resp.text)
+        self.assertIn("filterFast", html_resp.text)
+        self.assertNotIn("filterTcp", html_resp.text)
+        self.assertNotIn("TCP ưu tiên", html_resp.text)
+        self.assertNotIn("serverSearchInput", html_resp.text)
+        self.assertNotIn("Tìm máy chủ", html_resp.text)
 
         css_resp = self.client.get("/style.css")
         self.assertEqual(css_resp.status_code, 200)
@@ -510,9 +516,7 @@ const elements = {
     btnPortalHangame: makeNode("button"),
     btnCheckUpdate: makeNode("button"),
     versionTag: makeNode("span"),
-    serverSearchInput: makeNode("input"),
     filterAll: makeNode("button"),
-    filterTcp: makeNode("button"),
     filterFast: makeNode("button"),
 };
 const calls = [];
@@ -658,7 +662,6 @@ const elements = {
     telemetryRttBar: makeNode("div"),
     telemetryRttVal: makeNode("strong"),
     serverTableBody: makeNode("tbody"),
-    serverSearchInput: makeNode("input"),
 };
 
 const servers = [
@@ -962,6 +965,9 @@ sandbox.bindUIEvents();
             self.assertIn("min-width: 0", rule.group(1), f"{cls} must enforce min-width: 0")
 
         self.assertIn("prefers-reduced-motion", css_text)
+        self.assertNotIn("search-glass", css_text)
+        self.assertNotIn("serverSearchInput", app_js)
+        self.assertNotIn("filterTcp", app_js)
 
         node = shutil.which("node")
         if not node:

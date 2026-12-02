@@ -50,15 +50,29 @@ def _default_relaunch_cmd(base_dir: str) -> list[str]:
     return [pyw, os.path.join(base_dir, "main_app.py"), "--post-update"]
 
 
-def _format_broken_files_msg(report: IntegrityReport, rt_error: Optional[str] = None) -> str:
-    lines = ["Phat hien tep ung dung bi thieu hoac hong va khong the tu phuc hoi khi offline:"]
+def _format_broken_files_msg(
+    report: IntegrityReport,
+    rt_error: Optional[str] = None,
+    *,
+    offline: bool = True,
+) -> str:
+    header = (
+        "Phat hien tep ung dung bi thieu hoac hong va khong the tu phuc hoi khi offline:"
+        if offline
+        else "Phat hien tep ung dung hoac moi truong runtime bi loi:"
+    )
+    lines = [header]
     if report.missing_files:
         lines.append("- Thieu tep: " + ", ".join(report.missing_files[:10]))
     if report.corrupted_files:
         lines.append("- Hong / sai SHA-256: " + ", ".join(report.corrupted_files[:10]))
     if rt_error:
         lines.append("- Moi truong runtime: " + rt_error)
-    lines.append("\nVui long ket noi Internet va mo lai ung dung de tu sua chua.")
+    lines.append(
+        "\nVui long ket noi Internet va mo lai ung dung de tu sua chua."
+        if offline
+        else "\nVui long kiem tra lai moi truong cai dat hoac thu cap nhat lai."
+    )
     return "\n".join(lines)
 
 
@@ -69,7 +83,7 @@ def _block_corrupt(
     status: str,
     rt_error: Optional[str] = None,
 ) -> StartupResult:
-    msg = _format_broken_files_msg(report, rt_error)
+    msg = _format_broken_files_msg(report, rt_error, offline=(status == "corrupt_offline"))
     ui.show_error(title, msg)
     return StartupResult(
         proceed=False,

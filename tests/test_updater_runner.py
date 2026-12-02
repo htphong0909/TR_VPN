@@ -120,7 +120,31 @@ class TestUpdaterRunner(unittest.TestCase):
         self.assertTrue(res_bad.should_exit)
         self.assertEqual(res_bad.exit_code, 1)
         self.assertIn("main_app.py", res_bad.blocked_reason)
+        self.assertIn("offline", res_bad.blocked_reason)
         splash.show_error.assert_called_once()
+
+    def test_online_runtime_failure_message_does_not_claim_offline(self):
+        tree = GitTreeResult(status="not_modified", commit_sha=None, etag='"e1"', blobs={})
+
+        def online_up_to_date_fetcher(*args, **kwargs):
+            return tree
+
+        with patch(
+            "core.updater.integrity.subprocess.run",
+            return_value=MagicMock(returncode=0, stderr=""),
+        ):
+            res = run_startup_gate(
+                self.base_dir,
+                argv=[],
+                env={},
+                splash=NullSplash(),
+                tree_fetcher=online_up_to_date_fetcher,
+                runtime_finder=lambda mod: None if mod == "clr" else object(),
+            )
+        self.assertFalse(res.proceed)
+        self.assertEqual(res.status, "corrupt")
+        self.assertIn("clr", res.blocked_reason)
+        self.assertNotIn("offline", res.blocked_reason.lower())
 
     def test_new_commit_stages_and_triggers_helper_and_exit_hook(self):
         tree = GitTreeResult(

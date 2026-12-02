@@ -209,6 +209,49 @@ class TestUpdaterIntegrity(unittest.TestCase):
         runner.assert_called_once()
         mock_invalidate.assert_called_once()
 
+    def test_verify_runtime_health_handles_loaded_module_with_none_spec_like_clr(self):
+        import importlib.util
+        import sys
+        import types
+
+        for rel in ("runtime/python.exe", "runtime/pythonw.exe", "runtime/python312.dll", "runtime/python312._pth"):
+            self._write_file(rel, b"dummy")
+        req_meta = self._write_file("requirements.txt", b"pythonnet>=3.0.3\n")
+        state = {"requirements_sha256": req_meta["sha256"]}
+
+        fake_clr = types.ModuleType("clr")
+        fake_clr.__spec__ = None
+        loaded_ok = types.ModuleType("fastapi")
+        loaded_ok.__spec__ = None
+
+        runner = MagicMock()
+        with patch.dict(sys.modules, {"clr": fake_clr}), \
+             patch("core.updater.integrity.REQUIRED_IMPORT_MODULES", ("clr", "fastapi")), \
+             patch.object(sys, "modules", {**sys.modules, "clr": fake_clr, "fastapi": loaded_ok}):
+            rep = verify_runtime_health(
+                self.base_dir,
+                state,
+                repair_pip=True,
+                runner=runner,
+                finder=importlib.util.find_spec,
+            )
+        self.assertTrue(rep.ok, f"Unexpected runtime failure: {rep}")
+        self.assertEqual(rep.missing_packages, [])
+        runner.assert_not_called()
+
+        # Genuine missing module not in sys.modules and not on sys.path still fails
+        runner_missing = MagicMock()
+        with patch("core.updater.integrity.REQUIRED_IMPORT_MODULES", ("definitely_missing_xyz_pkg",)):
+            rep_missing = verify_runtime_health(
+                self.base_dir,
+                state,
+                repair_pip=False,
+                runner=runner_missing,
+                finder=importlib.util.find_spec,
+            )
+        self.assertFalse(rep_missing.ok)
+        self.assertEqual(rep_missing.missing_packages, ["definitely_missing_xyz_pkg"])
+
 
 if __name__ == "__main__":
     unittest.main()

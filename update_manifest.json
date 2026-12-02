@@ -130,12 +130,12 @@
       "sha256": "14c537f2852594000d3a3e4cedf057b6a45e5fc908be6207f583f3381b7e3d84"
     },
     "core/updater/integrity.py": {
-      "size": 8395,
-      "sha256": "e5e8a26b7ec21999a0421cb711a7ee02fe7908f4e6e97e620cd8d2ae202ee45a"
+      "size": 8768,
+      "sha256": "aafc447277a11b0b6a3530625909c244f533f0367389103982337397f3e29198"
     },
     "core/updater/runner.py": {
-      "size": 9508,
-      "sha256": "8a1da854f6ae42f09274da2d778fbb2e7b155aa87f65df4ec1950c66da16bf09"
+      "size": 9830,
+      "sha256": "d6b8b9797455a76e0b58084795f375a6886fb9c6c4200b273485a6b947bc3d5d"
     },
     "core/updater/splash.py": {
       "size": 3574,
@@ -298,12 +298,12 @@
       "sha256": "383572053efadba6a3161333dd566537e21ef96ad150ee783a96eb27826b3734"
     },
     "tests/test_updater_integrity.py": {
-      "size": 8490,
-      "sha256": "c581f93e1a0c497f3c2291362be18fb180e9b9facbb0d631f9dca0d268501b6e"
+      "size": 10359,
+      "sha256": "c8ad2db901331172ff3722f845159556724faa824355bbbf71c5e8ef0675b352"
     },
     "tests/test_updater_runner.py": {
-      "size": 20116,
-      "sha256": "3c30b249622f9a84bccebd2dbc3556f1925c4b9a921bbf605383e5146fe5da47"
+      "size": 21068,
+      "sha256": "41c364bc7b062ffca32aa6193e734b71324e9430df0d97af139bec33f7e6f781"
     },
     "tests/test_vpn_probe.py": {
       "size": 7237,
@@ -314,8 +314,8 @@
       "sha256": "448364a8136b18704b68cbad21fae4bc3f65c7b2e6fcedbf5841481e846b0516"
     },
     "tests/test_web_backend_api.py": {
-      "size": 44545,
-      "sha256": "cabd2a13b1a6d12d1c0d62dd93bd5e3553927b22b60beee34702b474283a0b43"
+      "size": 44914,
+      "sha256": "3a37c9eab5632dd6f6758b0468c83ec1179e84ef695fadbdd6ce024beba8b037"
     },
     "tools/__init__.py": {
       "size": 36,
@@ -346,20 +346,20 @@
       "sha256": "0bf23d7245f4135f486aaa4ea57e73fa47774c291d7dce419914ed40cb032b7f"
     },
     "web/frontend/app.js": {
-      "size": 22707,
-      "sha256": "8486c032f31432eab1cf191a8a37dca6ff64f816635ae9908d18604a78a2846d"
+      "size": 22017,
+      "sha256": "a30c2ff755ad0bd4019fd571297dc3e6ba79e4bead2568464f10eed6951178b2"
     },
     "web/frontend/assets/tr-sky-bg.jpg": {
       "size": 549212,
       "sha256": "e1c05ce7c1f0c25df88a81debd672ba17e0ea9b017cabda503c26d409348ac77"
     },
     "web/frontend/index.html": {
-      "size": 12627,
-      "sha256": "fce0f8ca49f8cf7a2ec3b5e78494816a87d6431fc81a24319a1afe9eb54a5a3b"
+      "size": 12369,
+      "sha256": "dff02ac98a764ab45859d7dacf9410ddb214a6955f26fefaa66ef4995dbac7af"
     },
     "web/frontend/style.css": {
-      "size": 28798,
-      "sha256": "137f5e44a88301ea0740025202607d03fd44421a00ce71a1be5916644480c4b7"
+      "size": 28225,
+      "sha256": "f4fc4a9b8f29d5708440030e5b02d1d4e2c7cf1d38685ad8688741a036ea5aa4"
     }
   }
 }
