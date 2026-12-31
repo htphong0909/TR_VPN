@@ -3,6 +3,10 @@ const API_BASE = "";
 let currentState = "DISCONNECTED";
 let allServersCache = [];
 let activeServerFilter = "all";
+let activeLogEventSource = null;
+let logReconnectTimer = null;
+const MAX_LOG_LINES = 500;
+let statusPollInFlight = false;
 
 const BROWSER_LABELS = {
     "msedge.exe": "Edge",
@@ -150,7 +154,21 @@ async function triggerWindowAction(endpoint) {
 function initLogStream() {
     const consoleBox = document.getElementById("consoleOutput");
     const ticker = document.getElementById("liveLogTicker");
+    if (logReconnectTimer !== null) {
+        clearTimeout(logReconnectTimer);
+        logReconnectTimer = null;
+    }
+    if (activeLogEventSource) {
+        try {
+            activeLogEventSource.close();
+        } catch (e) {
+            // ignore close error on stale EventSource
+        }
+        activeLogEventSource = null;
+    }
+
     const evtSource = new EventSource(`${API_BASE}/api/logs/stream`);
+    activeLogEventSource = evtSource;
 
     evtSource.onmessage = (event) => {
         const line = event.data;
@@ -173,11 +191,27 @@ function initLogStream() {
         }
 
         consoleBox.appendChild(p);
+        while (consoleBox.childElementCount > MAX_LOG_LINES) {
+            if (!consoleBox.firstElementChild) break;
+            consoleBox.removeChild(consoleBox.firstElementChild);
+        }
         consoleBox.scrollTop = consoleBox.scrollHeight;
     };
 
     evtSource.onerror = () => {
-        setTimeout(initLogStream, 3000);
+        if (activeLogEventSource !== evtSource) return;
+        try {
+            evtSource.close();
+        } catch (e) {
+            // ignore close error on failing EventSource
+        }
+        activeLogEventSource = null;
+        if (logReconnectTimer === null) {
+            logReconnectTimer = setTimeout(() => {
+                logReconnectTimer = null;
+                initLogStream();
+            }, 3000);
+        }
     };
 }
 
@@ -189,6 +223,8 @@ function clearLogs() {
 // Status Polling
 function startStatusPolling() {
     setInterval(async () => {
+        if (statusPollInFlight) return;
+        statusPollInFlight = true;
         try {
             const resp = await fetch(`${API_BASE}/api/status`);
             if (resp.ok) {
@@ -197,6 +233,8 @@ function startStatusPolling() {
             }
         } catch (e) {
             console.error("Status poll failed:", e);
+        } finally {
+            statusPollInFlight = false;
         }
     }, 1500);
 }

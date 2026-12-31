@@ -75,6 +75,10 @@ class TestConnectionController(unittest.TestCase):
              patch("web.backend.controller.get_interface_ip", return_value="10.211.1.11"), \
              patch("web.backend.controller.default_supervisor.start_routing", return_value=True), \
              patch("web.backend.controller.default_supervisor.stop_routing"), \
+             patch("web.backend.controller.default_supervisor.verify_hook_end_to_end", return_value=(True, "OK"), create=True), \
+             patch("core.vpn.adapter.get_default_route_interface", return_value="Ethernet", create=True), \
+             patch("core.vpn.adapter.cleanup_stale_vpn_routes", create=True), \
+             patch("core.vpn.adapter.flush_dns_cache", return_value=True, create=True), \
              patch("web.backend.controller.clean_old_profiles"), \
              patch("web.backend.controller.verify_socks5_kr_egress", side_effect=fake_verify), \
              patch("web.backend.controller.add_to_blacklist", side_effect=lambda h, r: blacklisted.append((h, r))), \
@@ -84,6 +88,7 @@ class TestConnectionController(unittest.TestCase):
         st = ctrl.get_status()
         self.assertEqual(st["state"], AppState.CONNECTED)
         self.assertEqual(st["host"], "healthy_kr")
+        self.assertEqual(st["egress_ip"], "218.52.95.131")
         self.assertEqual(blacklisted, [("zombie_kr", "Tunnel no KR egress")])
 
     def test_no_dhcp_ip_blacklists_host_and_falls_back(self):
@@ -106,6 +111,10 @@ class TestConnectionController(unittest.TestCase):
              patch("web.backend.controller.time.perf_counter", side_effect=[0.0, 9.0, 0.0, 0.1]), \
              patch("web.backend.controller.default_supervisor.start_routing", return_value=True), \
              patch("web.backend.controller.default_supervisor.stop_routing"), \
+             patch("web.backend.controller.default_supervisor.verify_hook_end_to_end", return_value=(True, "OK"), create=True), \
+             patch("core.vpn.adapter.get_default_route_interface", return_value="Ethernet", create=True), \
+             patch("core.vpn.adapter.cleanup_stale_vpn_routes", create=True), \
+             patch("core.vpn.adapter.flush_dns_cache", return_value=True, create=True), \
              patch("web.backend.controller.clean_old_profiles"), \
              patch("web.backend.controller.verify_socks5_kr_egress", return_value=(True, "218.52.95.131", "KR", "OK")), \
              patch("web.backend.controller.add_to_blacklist", side_effect=lambda h, r: blacklisted.append((h, r))), \
@@ -133,13 +142,17 @@ class TestConnectionController(unittest.TestCase):
         with patch("web.backend.controller.ensure_tap_interface", return_value=True), \
              patch("web.backend.controller.create_and_connect", side_effect=slow_connect), \
              patch("web.backend.controller.default_supervisor.stop_routing"), \
-             patch("web.backend.controller.clean_old_profiles"):
+             patch("web.backend.controller.clean_old_profiles"), \
+             patch("core.vpn.adapter.cleanup_stale_vpn_routes", create=True), \
+             patch("core.vpn.adapter.flush_dns_cache", return_value=True, create=True):
             sid = ctrl.begin_connect(["srv1"], "proxy", "msedge.exe")
             t = threading.Thread(target=ctrl._run_connection_task, args=(["srv1"], "proxy", "msedge.exe", sid), daemon=True)
             t.start()
-            started.wait(timeout=2)
-            ctrl.cancel_or_disconnect(async_mode=False)
-            t.join(timeout=2)
+            try:
+                started.wait(timeout=2)
+                ctrl.cancel_or_disconnect(async_mode=False)
+            finally:
+                t.join(timeout=2)
 
         self.assertEqual(ctrl.get_status()["state"], AppState.DISCONNECTED)
 
@@ -195,6 +208,10 @@ class TestConnectionController(unittest.TestCase):
              patch("web.backend.controller.get_interface_ip", return_value="10.211.1.22"), \
              patch("web.backend.controller.default_supervisor.start_routing", return_value=True), \
              patch("web.backend.controller.default_supervisor.stop_routing"), \
+             patch("web.backend.controller.default_supervisor.verify_hook_end_to_end", return_value=(True, "OK"), create=True), \
+             patch("core.vpn.adapter.get_default_route_interface", return_value="Ethernet", create=True), \
+             patch("core.vpn.adapter.cleanup_stale_vpn_routes", create=True), \
+             patch("core.vpn.adapter.flush_dns_cache", return_value=True, create=True), \
              patch("web.backend.controller.clean_old_profiles"), \
              patch("web.backend.controller.verify_socks5_kr_egress", return_value=(True, "218.52.95.131", "KR", "OK")), \
              patch("web.backend.controller.set_last_connected"):
@@ -227,15 +244,19 @@ class TestConnectionController(unittest.TestCase):
              patch("web.backend.controller.add_to_blacklist"), \
              patch("web.backend.controller.default_supervisor.stop_routing"), \
              patch("web.backend.controller.clean_old_profiles"), \
+             patch("core.vpn.adapter.cleanup_stale_vpn_routes", create=True), \
+             patch("core.vpn.adapter.flush_dns_cache", return_value=True, create=True), \
              patch.object(ctrl, "reload_servers", side_effect=slow_reload), \
              patch("web.backend.controller.load_config", return_value={"blacklist": {}, "last_connected": None}), \
              patch("web.backend.controller.create_and_connect") as mock_connect:
             t = threading.Thread(target=ctrl.run_watchdog_step, daemon=True)
             t.start()
-            self.assertTrue(reload_started.wait(timeout=2))
-            ctrl.cancel_or_disconnect(async_mode=False)
-            allow_reload_finish.set()
-            t.join(timeout=2)
+            try:
+                self.assertTrue(reload_started.wait(timeout=2))
+                ctrl.cancel_or_disconnect(async_mode=False)
+            finally:
+                allow_reload_finish.set()
+                t.join(timeout=2)
 
         st = ctrl.get_status()
         self.assertEqual(st["state"], AppState.DISCONNECTED)
@@ -330,7 +351,9 @@ class TestConnectionController(unittest.TestCase):
                     self.assertEqual(resp2.status_code, 400)
 
             with patch("web.backend.controller.default_supervisor.stop_routing"), \
-                 patch("web.backend.controller.clean_old_profiles"):
+                 patch("web.backend.controller.clean_old_profiles"), \
+                 patch("core.vpn.adapter.cleanup_stale_vpn_routes", create=True), \
+                 patch("core.vpn.adapter.flush_dns_cache", return_value=True, create=True):
                 disc_resp = client.post("/api/disconnect")
                 self.assertEqual(disc_resp.status_code, 200)
                 self.assertEqual(disc_resp.json()["status"], AppState.DISCONNECTED)
@@ -420,16 +443,20 @@ class TestConnectionController(unittest.TestCase):
              patch("web.backend.controller.add_to_blacklist"), \
              patch("web.backend.controller.default_supervisor.stop_routing"), \
              patch("web.backend.controller.clean_old_profiles"), \
+             patch("core.vpn.adapter.cleanup_stale_vpn_routes", create=True), \
+             patch("core.vpn.adapter.flush_dns_cache", return_value=True, create=True), \
              patch.object(ctrl, "reload_servers", side_effect=slow_reload), \
              patch("web.backend.controller.load_config", return_value={"blacklist": {}, "last_connected": None}), \
              patch("web.backend.controller.create_and_connect") as mock_connect:
             t = threading.Thread(target=ctrl.run_watchdog_step, daemon=True)
             t.start()
-            self.assertTrue(reload_started.wait(timeout=2))
-            ctrl.cancel_or_disconnect(async_mode=False)
-            manual_sid = ctrl.begin_connect(["manual_kr"], "proxy", "chrome.exe")
-            allow_reload_finish.set()
-            t.join(timeout=2)
+            try:
+                self.assertTrue(reload_started.wait(timeout=2))
+                ctrl.cancel_or_disconnect(async_mode=False)
+                manual_sid = ctrl.begin_connect(["manual_kr"], "proxy", "chrome.exe")
+            finally:
+                allow_reload_finish.set()
+                t.join(timeout=2)
 
         st = ctrl.get_status()
         self.assertEqual(st["state"], AppState.CONNECTING)
@@ -451,6 +478,8 @@ class TestConnectionController(unittest.TestCase):
              patch("web.backend.controller.add_to_blacklist"), \
              patch("web.backend.controller.default_supervisor.stop_routing"), \
              patch("web.backend.controller.clean_old_profiles"), \
+             patch("core.vpn.adapter.cleanup_stale_vpn_routes", create=True), \
+             patch("core.vpn.adapter.flush_dns_cache", return_value=True, create=True), \
              patch.object(ctrl, "reload_servers", return_value=[{"hostname": "dropped_kr", "reachable": True}]), \
              patch("web.backend.controller.load_config", return_value={"blacklist": {}, "last_connected": None}):
             ctrl.run_watchdog_step()
@@ -565,6 +594,8 @@ class TestConnectionController(unittest.TestCase):
              patch("web.backend.controller.add_to_blacklist"), \
              patch("web.backend.controller.default_supervisor.stop_routing", side_effect=fake_stop_routing), \
              patch("web.backend.controller.clean_old_profiles"), \
+             patch("core.vpn.adapter.cleanup_stale_vpn_routes", create=True), \
+             patch("core.vpn.adapter.flush_dns_cache", return_value=True, create=True), \
              patch.object(ctrl, "reload_servers", side_effect=failing_reload):
             ctrl.run_watchdog_step()
 
@@ -625,6 +656,8 @@ class TestConnectionController(unittest.TestCase):
              patch("web.backend.controller.add_to_blacklist"), \
              patch("web.backend.controller.default_supervisor.stop_routing"), \
              patch("web.backend.controller.clean_old_profiles"), \
+             patch("core.vpn.adapter.cleanup_stale_vpn_routes", create=True), \
+             patch("core.vpn.adapter.flush_dns_cache", return_value=True, create=True), \
              patch.object(ctrl2, "reload_servers", return_value=[{"hostname": "backup_kr", "reachable": True}]), \
              patch("web.backend.controller.load_config", return_value={"blacklist": {}, "last_connected": None}), \
              patch.object(ctrl2, "begin_connect", side_effect=spy_begin_connect), \
@@ -667,7 +700,9 @@ class TestConnectionController(unittest.TestCase):
         with patch("web.backend.controller.check_vpn_status", return_value=False), \
              patch("web.backend.controller.add_to_blacklist", side_effect=hijack_during_blacklist), \
              patch("web.backend.controller.default_supervisor.stop_routing", side_effect=fake_stop_routing), \
-             patch("web.backend.controller.clean_old_profiles"):
+             patch("web.backend.controller.clean_old_profiles"), \
+             patch("core.vpn.adapter.cleanup_stale_vpn_routes", create=True), \
+             patch("core.vpn.adapter.flush_dns_cache", return_value=True, create=True):
             ctrl.run_watchdog_step()
 
         # Only the explicit cancel_or_disconnect should have triggered stop_routing (while DISCONNECTING),
@@ -696,6 +731,459 @@ class TestConnectionController(unittest.TestCase):
                 ctrl.unsubscribe_logs(q)
 
         asyncio.run(run_check())
+
+    def test_hook_verification_failure_refuses_connected_cleans_up_and_does_not_blacklist(self):
+        ctrl = ConnectionController()
+        blacklisted = []
+        cleanups = []
+
+        with patch("web.backend.controller.ensure_tap_interface", return_value=True), \
+             patch("web.backend.controller.create_and_connect", return_value=(True, "AutoKoreaVPN")) as mock_connect, \
+             patch("web.backend.controller.get_interface_ip", return_value="10.211.1.11"), \
+             patch("web.backend.controller.default_supervisor.start_routing", return_value=True), \
+             patch("web.backend.controller.default_supervisor.stop_routing", side_effect=lambda cb: cleanups.append("stop_routing")), \
+             patch("web.backend.controller.default_supervisor.verify_hook_end_to_end", return_value=(False, "Browser bypassed proxy"), create=True), \
+             patch("core.vpn.adapter.get_default_route_interface", return_value="Ethernet", create=True), \
+             patch("core.vpn.adapter.cleanup_stale_vpn_routes", side_effect=lambda *a, **k: cleanups.append("routes"), create=True), \
+             patch("core.vpn.adapter.flush_dns_cache", side_effect=lambda: cleanups.append("dns") or True, create=True), \
+             patch("web.backend.controller.clean_old_profiles", side_effect=lambda cb: cleanups.append("profiles")), \
+             patch("web.backend.controller.verify_socks5_kr_egress", return_value=(True, "218.52.95.131", "KR", "OK")), \
+             patch("web.backend.controller.add_to_blacklist", side_effect=lambda h, r: blacklisted.append((h, r))), \
+             patch("web.backend.controller.set_last_connected") as mock_set_last:
+            sid = ctrl.begin_connect(["healthy_kr", "backup_kr"], "proxy", "msedge.exe")
+            ctrl._run_connection_task(["healthy_kr", "backup_kr"], "proxy", "msedge.exe", session_id=sid)
+
+        st = ctrl.get_status()
+        self.assertEqual(st["state"], AppState.DISCONNECTED)
+        self.assertIsNone(st["host"])
+        self.assertIsNone(st["vpn_ip"])
+        self.assertIsNone(st["egress_ip"])
+        self.assertFalse(st["healthy"])
+        self.assertIn("Chế độ Hook (Proxifier) không hoạt động thực tế", st["last_error"])
+        self.assertIn("Browser bypassed proxy", st["last_error"])
+        self.assertEqual(blacklisted, [])
+        self.assertEqual(mock_connect.call_count, 1)
+        # First stop_routing is the pre-connect reset; followed by all 4 _cleanup_network steps
+        self.assertEqual(cleanups, ["stop_routing", "stop_routing", "profiles", "routes", "dns"])
+        mock_set_last.assert_not_called()
+
+    def test_default_route_hijack_in_proxy_mode_re_enforces_configure_tap_interface(self):
+        ctrl = ConnectionController()
+
+        with patch("web.backend.controller.ensure_tap_interface", return_value=True), \
+             patch("web.backend.controller.create_and_connect", return_value=(True, "AutoKoreaVPN")), \
+             patch("web.backend.controller.get_interface_ip", return_value="10.211.1.11"), \
+             patch("web.backend.controller.default_supervisor.start_routing", return_value=True), \
+             patch("web.backend.controller.default_supervisor.stop_routing"), \
+             patch("web.backend.controller.default_supervisor.verify_hook_end_to_end", return_value=(True, "OK"), create=True), \
+             patch("core.vpn.adapter.get_default_route_interface", return_value="AutoKoreaVPN", create=True), \
+             patch("core.vpn.adapter.configure_tap_interface", return_value=True, create=True) as mock_cfg_tap, \
+             patch("core.vpn.adapter.cleanup_stale_vpn_routes", create=True), \
+             patch("core.vpn.adapter.flush_dns_cache", return_value=True, create=True), \
+             patch("web.backend.controller.clean_old_profiles"), \
+             patch("web.backend.controller.verify_socks5_kr_egress", return_value=(True, "218.52.95.131", "KR", "OK")), \
+             patch("web.backend.controller.set_last_connected"):
+            sid = ctrl.begin_connect(["healthy_kr"], "proxy", "msedge.exe")
+            ctrl._run_connection_task(["healthy_kr"], "proxy", "msedge.exe", session_id=sid)
+
+        mock_cfg_tap.assert_called_once_with("AutoKoreaVPN", proxy_mode=True, log_cb=ctrl.push_log)
+        st = ctrl.get_status()
+        self.assertEqual(st["state"], AppState.CONNECTED)
+        self.assertEqual(st["egress_ip"], "218.52.95.131")
+
+    def test_disconnect_resets_state_even_when_cleanup_network_raises(self):
+        ctrl = ConnectionController()
+        with ctrl._lock:
+            ctrl._state.update({
+                "state": AppState.CONNECTED,
+                "host": "kr1",
+                "vpn_ip": "10.211.1.9",
+                "egress_ip": "218.52.95.10",
+                "healthy": False,
+            })
+            ctrl._desired_connected = True
+            ctrl._session_id = 3
+
+        with patch.object(ctrl, "_cleanup_network", side_effect=RuntimeError("cleanup boom")):
+            result = ctrl.cancel_or_disconnect(async_mode=False)
+
+        self.assertEqual(result, AppState.DISCONNECTED)
+        st = ctrl.get_status()
+        self.assertEqual(st["state"], AppState.DISCONNECTED)
+        self.assertIsNone(st["host"])
+        self.assertIsNone(st["vpn_ip"])
+        self.assertIsNone(st["egress_ip"])
+        self.assertTrue(st["healthy"])
+
+    def test_cleanup_network_isolates_partial_failures(self):
+        ctrl = ConnectionController()
+        calls = []
+
+        def fail_stop(cb):
+            calls.append("stop_routing")
+            raise RuntimeError("stop failed")
+
+        def fail_profiles(cb):
+            calls.append("clean_old_profiles")
+            raise RuntimeError("profiles failed")
+
+        def fail_routes(*args, **kwargs):
+            calls.append("cleanup_stale_vpn_routes")
+            raise RuntimeError("routes failed")
+
+        def ok_dns():
+            calls.append("flush_dns_cache")
+            return True
+
+        with patch("web.backend.controller.default_supervisor.stop_routing", side_effect=fail_stop), \
+             patch("web.backend.controller.clean_old_profiles", side_effect=fail_profiles), \
+             patch("core.vpn.adapter.cleanup_stale_vpn_routes", side_effect=fail_routes, create=True), \
+             patch("core.vpn.adapter.flush_dns_cache", side_effect=ok_dns, create=True):
+            ctrl._cleanup_network()
+
+        self.assertEqual(
+            calls,
+            ["stop_routing", "clean_old_profiles", "cleanup_stale_vpn_routes", "flush_dns_cache"],
+        )
+
+    def test_concurrent_cancel_during_start_routing_cleans_up_and_never_leaves_connected(self):
+        ctrl = ConnectionController()
+        routing_started = threading.Event()
+        allow_routing_finish = threading.Event()
+        events = []
+        events_lock = threading.Lock()
+
+        def slow_start_routing(vpn_name, browsers, log_cb, vpn_ip=None):
+            with events_lock:
+                events.append("start_routing_enter")
+            routing_started.set()
+            allow_routing_finish.wait(timeout=2.0)
+            with events_lock:
+                events.append("start_routing_exit")
+            return True
+
+        def spy_stop_routing(log_cb=print):
+            with events_lock:
+                events.append("stop_routing")
+
+        with patch("web.backend.controller.ensure_tap_interface", return_value=True), \
+             patch("web.backend.controller.create_and_connect", return_value=(True, "AutoKoreaVPN")), \
+             patch("web.backend.controller.get_interface_ip", return_value="10.211.1.11"), \
+             patch("web.backend.controller.default_supervisor.start_routing", side_effect=slow_start_routing), \
+             patch("web.backend.controller.default_supervisor.stop_routing", side_effect=spy_stop_routing), \
+             patch("web.backend.controller.clean_old_profiles"), \
+             patch("core.vpn.adapter.cleanup_stale_vpn_routes", create=True), \
+             patch("core.vpn.adapter.flush_dns_cache", return_value=True, create=True), \
+             patch("web.backend.controller.verify_socks5_kr_egress") as mock_verify:
+            sid = ctrl.begin_connect(["kr1"], "proxy", "msedge.exe")
+            t_conn = threading.Thread(
+                target=ctrl._run_connection_task,
+                args=(["kr1"], "proxy", "msedge.exe", sid),
+                daemon=True,
+            )
+            t_conn.start()
+            self.assertTrue(routing_started.wait(timeout=2.0))
+
+            t_disc = threading.Thread(
+                target=lambda: ctrl.cancel_or_disconnect(async_mode=False),
+                daemon=True,
+            )
+            t_disc.start()
+            try:
+                # Give disconnect thread time to mark DISCONNECTING and block on _network_lock
+                deadline = time.perf_counter() + 1.0
+                while ctrl._state["state"] != AppState.DISCONNECTING and time.perf_counter() < deadline:
+                    time.sleep(0.01)
+                time.sleep(0.05)
+                with events_lock:
+                    # Disconnect cleanup must stay blocked while start_routing holds _network_lock
+                    enter_idx = events.index("start_routing_enter")
+                    stop_while_routing = "stop_routing" in events[enter_idx:]
+            finally:
+                allow_routing_finish.set()
+                t_conn.join(timeout=2.0)
+                t_disc.join(timeout=2.0)
+
+        self.assertFalse(stop_while_routing)
+        self.assertEqual(ctrl.get_status()["state"], AppState.DISCONNECTED)
+        self.assertFalse(ctrl._desired_connected)
+        mock_verify.assert_not_called()
+        # stop_routing from disconnect must occur strictly after start_routing exited
+        last_stop_idx = len(events) - 1 - events[::-1].index("stop_routing")
+        self.assertGreater(last_stop_idx, events.index("start_routing_exit"))
+
+    def test_watchdog_detects_openvpn_non_connected_mgmt_state_and_fails_over(self):
+        ctrl = ConnectionController()
+        with ctrl._lock:
+            ctrl._state.update({
+                "state": AppState.CONNECTED,
+                "host": "stalled_kr",
+                "vpn_ip": "10.211.1.12",
+                "mode": "proxy",
+                "browser": "msedge.exe",
+            })
+            ctrl._desired_connected = True
+            ctrl._session_id = 5
+
+        blacklisted = []
+        with patch("web.backend.controller.check_vpn_status", return_value=True), \
+             patch("web.backend.controller.default_supervisor.is_healthy", return_value=True), \
+             patch("core.vpn.openvpn.query_openvpn_mgmt_state", return_value="RECONNECTING,init_instance", create=True), \
+             patch("web.backend.controller.add_to_blacklist", side_effect=lambda h, r: blacklisted.append((h, r))), \
+             patch.object(ctrl, "_cleanup_network"), \
+             patch.object(ctrl, "reload_servers", return_value=[{"hostname": "backup_kr", "reachable": True}]), \
+             patch("web.backend.controller.load_config", return_value={"blacklist": {}, "last_connected": None}), \
+             patch.object(ctrl, "_run_connection_task") as mock_reconnect:
+            ctrl.run_watchdog_step()
+
+        self.assertEqual(blacklisted, [("stalled_kr", "OpenVPN state: RECONNECTING,init_instance")])
+        mock_reconnect.assert_called_once()
+        self.assertEqual(mock_reconnect.call_args[0][0], ["backup_kr"])
+
+    def test_watchdog_short_circuits_deep_checks_when_fast_check_fails(self):
+        ctrl = ConnectionController()
+        with ctrl._lock:
+            ctrl._state.update({
+                "state": AppState.CONNECTED,
+                "host": "dropped_kr",
+                "vpn_ip": "10.211.1.12",
+                "mode": "proxy",
+                "browser": "msedge.exe",
+            })
+            ctrl._desired_connected = True
+            ctrl._session_id = 5
+
+        with patch("web.backend.controller.check_vpn_status", return_value=False), \
+             patch("core.vpn.openvpn.query_openvpn_mgmt_state", create=True) as mock_mgmt, \
+             patch("core.vpn.egress.verify_socks5_liveness", create=True) as mock_live, \
+             patch("web.backend.controller.add_to_blacklist"), \
+             patch.object(ctrl, "_cleanup_network"), \
+             patch.object(ctrl, "reload_servers", return_value=[]), \
+             patch("web.backend.controller.load_config", return_value={"blacklist": {}, "last_connected": None}):
+            ctrl.run_watchdog_step()
+
+        mock_mgmt.assert_not_called()
+        mock_live.assert_not_called()
+
+    def test_watchdog_recovers_tap_ip_drift_via_restart_3proxy_only(self):
+        ctrl = ConnectionController()
+        with ctrl._lock:
+            ctrl._state.update({
+                "state": AppState.CONNECTED,
+                "host": "kr_drift",
+                "vpn_ip": "10.211.1.10",
+                "mode": "proxy",
+                "browser": "msedge.exe",
+                "healthy": True,
+            })
+            ctrl._desired_connected = True
+            ctrl._session_id = 6
+            ctrl._last_deep_check_ts = time.monotonic()
+
+        with patch("web.backend.controller.check_vpn_status", return_value=True), \
+             patch("web.backend.controller.default_supervisor.is_healthy", return_value=True), \
+             patch("core.vpn.openvpn.query_openvpn_mgmt_state", return_value="CONNECTED,SUCCESS", create=True), \
+             patch("web.backend.controller.get_interface_ip", return_value="10.211.1.99"), \
+             patch("web.backend.controller.default_supervisor.restart_3proxy_only", return_value=True, create=True) as mock_restart, \
+             patch("web.backend.controller.add_to_blacklist") as mock_bl:
+            ctrl.run_watchdog_step()
+
+        mock_restart.assert_called_once_with("10.211.1.99", ctrl.push_log)
+        mock_bl.assert_not_called()
+        st = ctrl.get_status()
+        self.assertEqual(st["state"], AppState.CONNECTED)
+        self.assertEqual(st["vpn_ip"], "10.211.1.99")
+
+    def test_watchdog_fails_over_when_restart_3proxy_only_fails_after_ip_drift(self):
+        ctrl = ConnectionController()
+        with ctrl._lock:
+            ctrl._state.update({
+                "state": AppState.CONNECTED,
+                "host": "kr_drift",
+                "vpn_ip": "10.211.1.10",
+                "mode": "proxy",
+                "browser": "msedge.exe",
+            })
+            ctrl._desired_connected = True
+            ctrl._session_id = 6
+
+        blacklisted = []
+        with patch("web.backend.controller.check_vpn_status", return_value=True), \
+             patch("web.backend.controller.default_supervisor.is_healthy", return_value=True), \
+             patch("core.vpn.openvpn.query_openvpn_mgmt_state", return_value="CONNECTED,SUCCESS", create=True), \
+             patch("web.backend.controller.get_interface_ip", return_value="10.211.1.99"), \
+             patch("web.backend.controller.default_supervisor.restart_3proxy_only", return_value=False, create=True), \
+             patch("web.backend.controller.add_to_blacklist", side_effect=lambda h, r: blacklisted.append((h, r))), \
+             patch.object(ctrl, "_cleanup_network"), \
+             patch.object(ctrl, "reload_servers", return_value=[{"hostname": "backup_kr", "reachable": True}]), \
+             patch("web.backend.controller.load_config", return_value={"blacklist": {}, "last_connected": None}), \
+             patch.object(ctrl, "_run_connection_task") as mock_reconnect:
+            ctrl.run_watchdog_step()
+
+        self.assertEqual(blacklisted, [("kr_drift", "3proxy restart failed after IP drift")])
+        mock_reconnect.assert_called_once()
+
+    def test_watchdog_deep_liveness_tolerates_one_failure_and_fails_over_on_second(self):
+        ctrl = ConnectionController()
+        ctrl.deep_check_interval_sec = 30.0
+        with ctrl._lock:
+            ctrl._state.update({
+                "state": AppState.CONNECTED,
+                "host": "zombie_kr",
+                "vpn_ip": "10.211.1.15",
+                "mode": "proxy",
+                "browser": "msedge.exe",
+                "healthy": True,
+            })
+            ctrl._desired_connected = True
+            ctrl._session_id = 8
+            ctrl._last_deep_check_ts = 100.0
+
+        blacklisted = []
+        with patch("web.backend.controller.check_vpn_status", return_value=True), \
+             patch("web.backend.controller.default_supervisor.is_healthy", return_value=True), \
+             patch("core.vpn.openvpn.query_openvpn_mgmt_state", return_value="CONNECTED,SUCCESS", create=True), \
+             patch("web.backend.controller.get_interface_ip", return_value="10.211.1.15"), \
+             patch("core.vpn.egress.verify_socks5_liveness", return_value=(False, None, None, "timeout"), create=True) as mock_live, \
+             patch("web.backend.controller.add_to_blacklist", side_effect=lambda h, r: blacklisted.append((h, r))), \
+             patch.object(ctrl, "_cleanup_network"), \
+             patch.object(ctrl, "reload_servers", return_value=[{"hostname": "fresh_kr", "reachable": True}]), \
+             patch("web.backend.controller.load_config", return_value={"blacklist": {}, "last_connected": None}), \
+             patch.object(ctrl, "_run_connection_task") as mock_reconnect:
+            # First deep check at t=131 (>= 30s): 1st failure -> healthy=False, no failover yet
+            with patch("web.backend.controller.time.monotonic", return_value=131.0):
+                ctrl.run_watchdog_step()
+            self.assertEqual(mock_live.call_count, 1)
+            self.assertFalse(ctrl._state["healthy"])
+            self.assertEqual(ctrl._state["state"], AppState.CONNECTED)
+            self.assertEqual(ctrl._consecutive_deep_failures, 1)
+            mock_reconnect.assert_not_called()
+
+            # At t=139 (8s later < 10s retry interval): deep check skipped
+            with patch("web.backend.controller.time.monotonic", return_value=139.0):
+                ctrl.run_watchdog_step()
+            self.assertEqual(mock_live.call_count, 1)
+            mock_reconnect.assert_not_called()
+
+            # At t=142 (11s later >= 10s retry interval): 2nd consecutive failure -> zombie failover!
+            with patch("web.backend.controller.time.monotonic", return_value=142.0):
+                ctrl.run_watchdog_step()
+            self.assertEqual(mock_live.call_count, 2)
+            self.assertEqual(ctrl._consecutive_deep_failures, 0)
+            self.assertEqual(blacklisted, [("zombie_kr", "Tunnel stalled / zombie")])
+            mock_reconnect.assert_called_once()
+
+    def test_watchdog_global_mode_uses_direct_liveness_and_recovers_healthy(self):
+        ctrl = ConnectionController()
+        ctrl.deep_check_interval_sec = 30.0
+        with ctrl._lock:
+            ctrl._state.update({
+                "state": AppState.CONNECTED,
+                "host": "global_kr",
+                "vpn_ip": "10.211.1.20",
+                "mode": "global",
+                "browser": "msedge.exe",
+                "healthy": False,
+            })
+            ctrl._desired_connected = True
+            ctrl._session_id = 9
+            ctrl._last_deep_check_ts = 10.0
+            ctrl._consecutive_deep_failures = 1
+
+        with patch("web.backend.controller.check_vpn_status", return_value=True), \
+             patch("core.vpn.openvpn.query_openvpn_mgmt_state", return_value="CONNECTED,SUCCESS", create=True), \
+             patch("web.backend.controller.get_interface_ip", return_value="10.211.1.20"), \
+             patch("core.vpn.egress.verify_direct_liveness", return_value=(True, "1.2.3.4", "KR", "OK"), create=True) as mock_direct, \
+             patch("web.backend.controller.time.monotonic", return_value=25.0):
+            ctrl.run_watchdog_step()
+
+        mock_direct.assert_called_once_with(timeout=4.0)
+        self.assertEqual(ctrl._consecutive_deep_failures, 0)
+        self.assertTrue(ctrl._state["healthy"])
+
+    def test_push_log_drops_oldest_on_full_bounded_queue_without_unsubscribing(self):
+        import asyncio
+
+        ctrl = ConnectionController()
+
+        async def run_check():
+            q: asyncio.Queue = asyncio.Queue(maxsize=2)
+            ctrl.subscribe_logs(q)
+            try:
+                ctrl.push_log("msg-1")
+                ctrl.push_log("msg-2")
+                ctrl.push_log("msg-3")
+                # Let call_soon_threadsafe callbacks run
+                await asyncio.sleep(0)
+                await asyncio.sleep(0)
+                self.assertIn(q, ctrl._log_subscribers)
+                items = [q.get_nowait(), q.get_nowait()]
+                self.assertTrue(q.empty())
+                self.assertIn("msg-2", items[0])
+                self.assertIn("msg-3", items[1])
+            finally:
+                ctrl.unsubscribe_logs(q)
+
+        asyncio.run(run_check())
+
+    def test_main_app_emergency_cleanup_cleans_routes_and_flushes_dns(self):
+        import main_app
+
+        calls = []
+        with patch("core.routing.supervisor.default_supervisor.stop_routing", side_effect=lambda cb: calls.append("stop")), \
+             patch("core.vpn.openvpn.clean_old_profiles", side_effect=lambda cb: calls.append("profiles")), \
+             patch("core.vpn.adapter.cleanup_stale_vpn_routes", side_effect=lambda *a, **k: calls.append("routes"), create=True), \
+             patch("core.vpn.adapter.flush_dns_cache", side_effect=lambda: calls.append("dns") or True, create=True):
+            main_app.emergency_cleanup()
+
+        self.assertEqual(calls, ["stop", "profiles", "routes", "dns"])
+
+    def test_get_status_preserves_watchdog_degraded_healthy_false(self):
+        ctrl = ConnectionController()
+        with ctrl._lock:
+            ctrl._state.update({
+                "state": AppState.CONNECTED,
+                "host": "zombie_kr",
+                "mode": "proxy",
+                "healthy": False,
+            })
+            ctrl._desired_connected = True
+            ctrl._session_id = 4
+            ctrl._consecutive_deep_failures = 1
+
+        with patch("web.backend.controller.check_vpn_status", return_value=True), \
+             patch("web.backend.controller.default_supervisor.is_healthy", return_value=True):
+            st = ctrl.get_status()
+
+        self.assertFalse(st["healthy"])
+
+    def test_cancel_during_verify_hook_end_to_end_passes_cancel_check_and_lock(self):
+        ctrl = ConnectionController()
+        captured = {}
+
+        def fake_verify_hook(**kwargs):
+            captured.update(kwargs)
+            ctrl.cancel_or_disconnect(async_mode=False)
+            self.assertTrue(kwargs["cancel_check"]())
+            return (False, "Cancelled")
+
+        with patch("web.backend.controller.ensure_tap_interface", return_value=True), \
+             patch("web.backend.controller.create_and_connect", return_value=(True, "AutoKoreaVPN")), \
+             patch("web.backend.controller.get_interface_ip", return_value="10.211.1.11"), \
+             patch("web.backend.controller.default_supervisor.start_routing", return_value=True), \
+             patch("web.backend.controller.default_supervisor.stop_routing"), \
+             patch("web.backend.controller.default_supervisor.verify_hook_end_to_end", side_effect=fake_verify_hook, create=True), \
+             patch("core.vpn.adapter.get_default_route_interface", return_value="Ethernet", create=True), \
+             patch("core.vpn.adapter.cleanup_stale_vpn_routes", create=True), \
+             patch("core.vpn.adapter.flush_dns_cache", return_value=True, create=True), \
+             patch("web.backend.controller.clean_old_profiles"), \
+             patch("web.backend.controller.verify_socks5_kr_egress", return_value=(True, "218.52.95.131", "KR", "OK")):
+            sid = ctrl.begin_connect(["kr1"], "proxy", "msedge.exe")
+            ctrl._run_connection_task(["kr1"], "proxy", "msedge.exe", session_id=sid)
+
+        self.assertIs(captured.get("recovery_lock"), ctrl._network_lock)
+        self.assertTrue(callable(captured.get("cancel_check")))
+        self.assertEqual(ctrl.get_status()["state"], AppState.DISCONNECTED)
 
 
 if __name__ == "__main__":

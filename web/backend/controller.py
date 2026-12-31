@@ -9,6 +9,9 @@ from urllib.parse import urlparse
 
 from core.common import CREATE_NO_WINDOW
 from core.routing.supervisor import default_supervisor
+from core.vpn import adapter as vpn_adapter
+from core.vpn import egress as vpn_egress
+from core.vpn import openvpn as vpn_openvpn
 from core.vpn.adapter import ensure_tap_interface, get_interface_ip
 from core.vpn.blacklist import add_to_blacklist, load_config, set_last_connected
 from core.vpn.egress import verify_socks5_kr_egress
@@ -74,17 +77,34 @@ def select_auto_connect_hosts(
     return ordered[:limit]
 
 
+def _enqueue_log_bounded(q: asyncio.Queue, msg: str) -> None:
+    """Enqueue a log line without blocking, dropping oldest entry when full."""
+    try:
+        q.put_nowait(msg)
+    except asyncio.QueueFull:
+        try:
+            q.get_nowait()
+        except asyncio.QueueEmpty:
+            pass
+        try:
+            q.put_nowait(msg)
+        except asyncio.QueueFull:
+            pass
+
+
 class ConnectionController:
     """Thread-safe orchestrator for VPN lifecycle, KR egress verification, and auto-failover watchdog."""
 
     def __init__(self):
         self._lock = threading.RLock()
+        self._network_lock = threading.RLock()
         self._servers_lock = threading.Lock()
         self._log_lock = threading.Lock()
         self._state = {
             "state": AppState.DISCONNECTED,
             "host": None,
             "vpn_ip": None,
+            "egress_ip": None,
             "direct_ip": None,
             "mode": "proxy",
             "browser": "msedge.exe",
@@ -96,6 +116,9 @@ class ConnectionController:
         self.cached_servers: list[dict] = []
         self._log_subscribers: set[asyncio.Queue] = set()
         self._log_loops: dict[asyncio.Queue, asyncio.AbstractEventLoop] = {}
+        self._last_deep_check_ts: float = 0.0
+        self._consecutive_deep_failures: int = 0
+        self.deep_check_interval_sec: float = 30.0
         self._watchdog_stop = threading.Event()
         self._watchdog_thread: Optional[threading.Thread] = None
 
@@ -127,9 +150,9 @@ class ConnectionController:
         for q, loop in subscribers:
             try:
                 if loop is not None and loop.is_running():
-                    loop.call_soon_threadsafe(q.put_nowait, formatted)
+                    loop.call_soon_threadsafe(_enqueue_log_bounded, q, formatted)
                 else:
-                    q.put_nowait(formatted)
+                    _enqueue_log_bounded(q, formatted)
             except Exception:
                 self.unsubscribe_logs(q)
 
@@ -165,7 +188,9 @@ class ConnectionController:
 
         with self._lock:
             if self._state["state"] == AppState.CONNECTED and self._session_id == session_id:
-                self._state["healthy"] = vpn_alive and route_alive
+                self._state["healthy"] = (
+                    vpn_alive and route_alive and self._consecutive_deep_failures == 0
+                )
             return dict(self._state)
 
     def get_servers(self) -> list[dict]:
@@ -221,8 +246,17 @@ class ConnectionController:
             return self._session_id
 
     def _cleanup_network(self):
-        default_supervisor.stop_routing(self.push_log)
-        clean_old_profiles(self.push_log)
+        with self._network_lock:
+            for step in (
+                lambda: default_supervisor.stop_routing(self.push_log),
+                lambda: clean_old_profiles(self.push_log),
+                lambda: vpn_adapter.cleanup_stale_vpn_routes("AutoKoreaVPN", log_cb=lambda m: None),
+                lambda: vpn_adapter.flush_dns_cache(),
+            ):
+                try:
+                    step()
+                except Exception as exc:
+                    self.push_log(f"⚠️ Lỗi khi dọn dẹp mạng: {exc}")
 
     def _finalize_aborted_session(self, session_id: int, cleanup_needed: bool):
         with self._lock:
@@ -234,7 +268,12 @@ class ConnectionController:
             self._cleanup_network()
         with self._lock:
             if not self._desired_connected and self._state["state"] != AppState.DISCONNECTING:
-                self._state.update({"state": AppState.DISCONNECTED, "host": None, "vpn_ip": None})
+                self._state.update({
+                    "state": AppState.DISCONNECTED,
+                    "host": None,
+                    "vpn_ip": None,
+                    "egress_ip": None,
+                })
 
     def _poll_vpn_ip(self, vpn_name: str, session_id: int) -> Optional[str]:
         """Poll Windows TAP adapter IPv4 address for up to 8s while the session remains active."""
@@ -271,6 +310,7 @@ class ConnectionController:
                         "state": AppState.DISCONNECTED,
                         "host": None,
                         "vpn_ip": None,
+                        "egress_ip": None,
                         "healthy": False,
                         "last_error": "Card mạng AutoKoreaVPN chưa sẵn sàng.",
                     })
@@ -278,6 +318,8 @@ class ConnectionController:
 
         connected_host = None
         connected_vpn_ip = None
+        connected_egress_ip = None
+        hook_failure_error = None
         network_touched = False
 
         try:
@@ -291,17 +333,21 @@ class ConnectionController:
                         self._state["host"] = host
 
                 self.push_log(f"--- 🚀 Thử nghiệm kết nối ({attempt}/{len(target_hosts)}): {host} ---")
-                if is_proxy:
-                    default_supervisor.stop_routing(lambda m: None)
-
-                network_touched = True
-                success, vpn_name = create_and_connect(
-                    host=host,
-                    log_cb=self.push_log,
-                    cancel_check=lambda: not self._is_session_active(session_id),
-                    is_proxy_mode=is_proxy,
-                    timeout_seconds=15,
-                )
+                # Hold _network_lock across active-session check and create_and_connect;
+                # cancel_or_disconnect only acquires _lock so cancel_check() never deadlocks.
+                with self._network_lock:
+                    if not self._is_session_active(session_id):
+                        break
+                    if is_proxy:
+                        default_supervisor.stop_routing(lambda m: None)
+                    network_touched = True
+                    success, vpn_name = create_and_connect(
+                        host=host,
+                        log_cb=self.push_log,
+                        cancel_check=lambda: not self._is_session_active(session_id),
+                        is_proxy_mode=is_proxy,
+                        timeout_seconds=15,
+                    )
                 if not success:
                     continue
                 if not self._is_session_active(session_id):
@@ -317,7 +363,13 @@ class ConnectionController:
                     continue
 
                 if is_proxy:
-                    if not default_supervisor.start_routing(vpn_name, [browser], self.push_log, vpn_ip=vpn_ip):
+                    with self._network_lock:
+                        if not self._is_session_active(session_id):
+                            break
+                        routing_ok = default_supervisor.start_routing(
+                            vpn_name, [browser], self.push_log, vpn_ip=vpn_ip
+                        )
+                    if not routing_ok:
                         if not self._is_session_active(session_id):
                             break
                         self.push_log(f"⚠️ Không thể dựng Proxifier/3proxy cho {host}.")
@@ -327,7 +379,7 @@ class ConnectionController:
                     if not self._is_session_active(session_id):
                         break
 
-                    egress_ok, _, _, egress_reason = verify_socks5_kr_egress(
+                    egress_ok, kr_ip, _, egress_reason = verify_socks5_kr_egress(
                         proxy_port=default_supervisor.proxy_port,
                         timeout=4.0,
                         log_cb=self.push_log,
@@ -339,6 +391,33 @@ class ConnectionController:
                         add_to_blacklist(host, "Tunnel no KR egress")
                         self._cleanup_network()
                         continue
+
+                    default_iface = vpn_adapter.get_default_route_interface()
+                    if default_iface is not None and default_iface.lower() == "autokoreavpn":
+                        self.push_log("⚠️ Phát hiện default route bị chuyển sang AutoKoreaVPN ở chế độ Proxy. Đang khôi phục...")
+                        with self._network_lock:
+                            if not self._is_session_active(session_id):
+                                break
+                            vpn_adapter.configure_tap_interface("AutoKoreaVPN", proxy_mode=True, log_cb=self.push_log)
+
+                    if not self._is_session_active(session_id):
+                        break
+
+                    hook_ok, hook_reason = default_supervisor.verify_hook_end_to_end(
+                        expected_kr_ip=kr_ip,
+                        target_browsers=[browser],
+                        log_cb=self.push_log,
+                        cancel_check=lambda: not self._is_session_active(session_id),
+                        recovery_lock=self._network_lock,
+                    )
+                    if not self._is_session_active(session_id):
+                        break
+                    if not hook_ok:
+                        self._cleanup_network()
+                        hook_failure_error = f"Chế độ Hook (Proxifier) không hoạt động thực tế: {hook_reason}"
+                        break
+
+                    connected_egress_ip = kr_ip
 
                 connected_host = host
                 connected_vpn_ip = vpn_ip
@@ -354,6 +433,7 @@ class ConnectionController:
                             "state": AppState.DISCONNECTED,
                             "host": None,
                             "vpn_ip": None,
+                            "egress_ip": None,
                             "healthy": False,
                             "last_error": str(exc),
                         })
@@ -366,6 +446,7 @@ class ConnectionController:
             return
 
         if not connected_host:
+            error_msg = hook_failure_error or "Không thể kết nối tới bất kỳ máy chủ KR khả dụng nào."
             with self._lock:
                 if not self._is_session_active(session_id):
                     return
@@ -374,10 +455,11 @@ class ConnectionController:
                     "state": AppState.DISCONNECTED,
                     "host": None,
                     "vpn_ip": None,
+                    "egress_ip": None,
                     "healthy": False,
-                    "last_error": "Không thể kết nối tới bất kỳ máy chủ KR khả dụng nào.",
+                    "last_error": error_msg,
                 })
-            self.push_log("❌ Không thể kết nối tới bất kỳ máy chủ nào.")
+            self.push_log(f"❌ {error_msg}")
             return
 
         with self._lock:
@@ -385,10 +467,13 @@ class ConnectionController:
                 aborted = True
             else:
                 aborted = False
+                self._consecutive_deep_failures = 0
+                self._last_deep_check_ts = time.monotonic()
                 self._state.update({
                     "state": AppState.CONNECTED,
                     "host": connected_host,
                     "vpn_ip": connected_vpn_ip,
+                    "egress_ip": connected_egress_ip,
                     "healthy": True,
                     "last_error": None,
                 })
@@ -416,19 +501,27 @@ class ConnectionController:
             disc_session_id = self._session_id
 
         def do_disc():
-            self.push_log("--- 🛑 Đang ngắt kết nối và dọn dẹp hệ thống ---")
-            self._cleanup_network()
-            with self._lock:
-                if not self._desired_connected and (
-                    self._session_id == disc_session_id or self._state["state"] == AppState.DISCONNECTING
-                ):
-                    self._state.update({
-                        "state": AppState.DISCONNECTED,
-                        "host": None,
-                        "vpn_ip": None,
-                        "healthy": True,
-                    })
-            self.push_log("✅ Đã ngắt kết nối an toàn. Môi trường mạng nguyên bản.")
+            cleanup_ok = False
+            try:
+                self.push_log("--- 🛑 Đang ngắt kết nối và dọn dẹp hệ thống ---")
+                self._cleanup_network()
+                cleanup_ok = True
+            except Exception as exc:
+                self.push_log(f"⚠️ Lỗi khi ngắt kết nối: {exc}")
+            finally:
+                with self._lock:
+                    if not self._desired_connected and (
+                        self._session_id == disc_session_id or self._state["state"] == AppState.DISCONNECTING
+                    ):
+                        self._state.update({
+                            "state": AppState.DISCONNECTED,
+                            "host": None,
+                            "vpn_ip": None,
+                            "egress_ip": None,
+                            "healthy": True,
+                        })
+            if cleanup_ok:
+                self.push_log("✅ Đã ngắt kết nối an toàn. Môi trường mạng nguyên bản.")
 
         if async_mode:
             threading.Thread(target=do_disc, daemon=True).start()
@@ -445,11 +538,84 @@ class ConnectionController:
             browser = self._state["browser"]
             failed_host = self._state["host"]
             session_id = self._session_id
+            current_vpn_ip = self._state.get("vpn_ip")
+            last_deep = self._last_deep_check_ts
+            consecutive_deep_failures = self._consecutive_deep_failures
 
         vpn_alive = check_vpn_status()
         route_alive = default_supervisor.is_healthy() if mode == "proxy" else True
+        fail_reason = "Connection dropped"
+
         if vpn_alive and route_alive:
-            return
+            mgmt_state = vpn_openvpn.query_openvpn_mgmt_state()
+            if mgmt_state is not None and not mgmt_state.startswith("CONNECTED"):
+                vpn_alive = False
+                fail_reason = f"OpenVPN state: {mgmt_state}"
+
+            if vpn_alive and route_alive and current_vpn_ip:
+                live_ip = get_interface_ip("AutoKoreaVPN")
+                if live_ip is None:
+                    vpn_alive = False
+                    fail_reason = "TAP interface disconnected"
+                elif mode == "proxy" and live_ip != current_vpn_ip:
+                    self.push_log(
+                        f"⚠️ Phát hiện TAP DHCP đổi IP ({current_vpn_ip} -> {live_ip}). Đang khởi động lại 3proxy..."
+                    )
+                    restarted = False
+                    session_still_active = False
+                    with self._network_lock:
+                        if self._is_session_active(session_id):
+                            session_still_active = True
+                            restarted = default_supervisor.restart_3proxy_only(live_ip, self.push_log)
+                    if not session_still_active:
+                        return
+                    if restarted:
+                        with self._lock:
+                            if self._is_session_active(session_id) and self._state["state"] == AppState.CONNECTED:
+                                self._state["vpn_ip"] = live_ip
+                    else:
+                        route_alive = False
+                        fail_reason = "3proxy restart failed after IP drift"
+
+        if vpn_alive and route_alive:
+            interval = 10.0 if consecutive_deep_failures > 0 else self.deep_check_interval_sec
+            now = time.monotonic()
+            if now - last_deep >= interval:
+                with self._lock:
+                    if not self._is_session_active(session_id) or self._state["state"] != AppState.CONNECTED:
+                        return
+                    self._last_deep_check_ts = now
+                if mode == "proxy":
+                    ok, _, _, reason = vpn_egress.verify_socks5_liveness(
+                        proxy_port=default_supervisor.proxy_port,
+                        timeout=4.0,
+                    )
+                else:
+                    ok, _, _, reason = vpn_egress.verify_direct_liveness(timeout=4.0)
+
+                if ok:
+                    with self._lock:
+                        if self._is_session_active(session_id) and self._state["state"] == AppState.CONNECTED:
+                            self._consecutive_deep_failures = 0
+                            self._state["healthy"] = True
+                    return
+
+                with self._lock:
+                    if not self._is_session_active(session_id) or self._state["state"] != AppState.CONNECTED:
+                        return
+                    self._consecutive_deep_failures += 1
+                    fail_count = self._consecutive_deep_failures
+                    if fail_count < 2:
+                        self._state["healthy"] = False
+                if fail_count < 2:
+                    self.push_log(f"⚠️ Kiểm tra dữ liệu tunnel lỗi tạm thời ({fail_count}/2): {reason}")
+                    return
+                self.push_log(f"⚠️ Phát hiện zombie tunnel trên {failed_host}: {reason}. Đang tự động chuyển server...")
+                fail_reason = "Tunnel stalled / zombie"
+                with self._lock:
+                    self._consecutive_deep_failures = 0
+            else:
+                return
 
         with self._lock:
             if (
@@ -462,9 +628,9 @@ class ConnectionController:
             self._state["healthy"] = False
 
         try:
-            self.push_log(f"⚠️ Watchdog phát hiện rớt kết nối trên {failed_host}. Đang tự động chuyển server...")
+            self.push_log(f"⚠️ Watchdog phát hiện rớt kết nối trên {failed_host} ({fail_reason}). Đang tự động chuyển server...")
             if failed_host:
-                add_to_blacklist(failed_host, "Connection dropped")
+                add_to_blacklist(failed_host, fail_reason)
             if not self._is_session_active(session_id):
                 return
             self._cleanup_network()
@@ -479,7 +645,7 @@ class ConnectionController:
             cfg = load_config()
             blacklist = dict(cfg.get("blacklist", {}))
             if failed_host:
-                blacklist[failed_host] = {"reason": "Connection dropped"}
+                blacklist[failed_host] = {"reason": fail_reason}
             candidates = select_auto_connect_hosts(servers, last_connected=None, blacklist=blacklist, limit=3)
 
             with self._lock:
@@ -491,6 +657,7 @@ class ConnectionController:
                         "state": AppState.DISCONNECTED,
                         "host": None,
                         "vpn_ip": None,
+                        "egress_ip": None,
                         "healthy": False,
                         "last_error": "Mất kết nối VPN và không tìm thấy máy chủ dự phòng khả dụng.",
                     })
@@ -511,6 +678,7 @@ class ConnectionController:
                         "state": AppState.DISCONNECTED,
                         "host": None,
                         "vpn_ip": None,
+                        "egress_ip": None,
                         "healthy": False,
                         "last_error": f"Lỗi tự động kết nối lại: {exc}",
                     })

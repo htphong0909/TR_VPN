@@ -106,16 +106,16 @@
       "sha256": "edbee01c3ab192acd6ce9527b87e8216fc0f27c71aa8c727c75f088d122db771"
     },
     "core/routing/proxifier.py": {
-      "size": 4814,
-      "sha256": "c5ed5d25b1499c724ccf0fd6808931f89a04b530a3c75f6739effe00d5b24b42"
+      "size": 22511,
+      "sha256": "3a5e61f6fc93525b018b6ed0c94250b9b886589b17455e496ce935b5bcf10649"
     },
     "core/routing/proxy.py": {
-      "size": 3966,
-      "sha256": "0113d6e497cee1dd29bf2d836e0e609c6af68c761ca6df9f374c0f68a84ce190"
+      "size": 5685,
+      "sha256": "5d4629a4307d740120834d71982272c39cc7c84e90a69b2c9fc032d35bde1a41"
     },
     "core/routing/supervisor.py": {
-      "size": 4199,
-      "sha256": "c8c544aff56c884fd4119c0f69fedfcd26f092f5e646bc98336427f80a05e2cc"
+      "size": 9403,
+      "sha256": "aac42eeb2028b8e69b00ea2b1aba9d43e395ac52ddfc62a352fe6416b06f52f3"
     },
     "core/updater/__init__.py": {
       "size": 61,
@@ -150,20 +150,20 @@
       "sha256": "9816b2e81bd59ca50b3f1ea3bfa224dbae46994e08af006dae8f5f5b8fcebd21"
     },
     "core/vpn/adapter.py": {
-      "size": 5718,
-      "sha256": "0370c3b8e36de9e0b4bbdf0d7ec500fec69d84a1d97b12a8c567f93f6b06c6ab"
+      "size": 12900,
+      "sha256": "2f9b5ead7efe8a1de1e1029292798c486096c8a42b0827f7f171f0cb7c546de5"
     },
     "core/vpn/blacklist.py": {
       "size": 4644,
       "sha256": "a5d7ecd832507c54ccbfffeeb61dca04204db8333b2be56a584aec285dc819cc"
     },
     "core/vpn/egress.py": {
-      "size": 1861,
-      "sha256": "d9713a7a7947acff3081588deb213cc71939d3196d2508ec9fef51d698eb15d3"
+      "size": 2850,
+      "sha256": "d95efb6b44e9ca922b2ee4f9884451b2c1af03d007fa64fb1be39e9de24b99b3"
     },
     "core/vpn/openvpn.py": {
-      "size": 7776,
-      "sha256": "1c0fde5f974f8002320cbae31a137cf9a5b4c82d5c8fc6af6826907a8d725f0d"
+      "size": 11129,
+      "sha256": "17eebc4455697a9205e8fb462fc310fedc8d4150c4e465cdb5732c544fb04cf1"
     },
     "core/vpn/probe.py": {
       "size": 4780,
@@ -214,8 +214,8 @@
       "sha256": "401398136a803131e471f1e1d7852bf10e7b72fd305ac090329ba777d1d1b138"
     },
     "main_app.py": {
-      "size": 5636,
-      "sha256": "9b47c9de4659e00bc1f4c9a1ab39cb6aae426c59cf1bbeda31b392f147ad3093"
+      "size": 5939,
+      "sha256": "29b011c4278032234b30713d74d23a3df3a10c3982082d5cd12bb9f5b305618b"
     },
     "requirements.txt": {
       "size": 126,
@@ -238,12 +238,12 @@
       "sha256": "d8eaa5ad7a75595cb7dca75f2ce77039488f514e85706b15f48ac656e5c185b7"
     },
     "tests/test_build_manifest.py": {
-      "size": 2238,
-      "sha256": "05dc5401215d7ef03bc7ee67ffed48854da23975ab5ebe53ee327f62c9e4c76f"
+      "size": 3122,
+      "sha256": "666730dc147f06cb2b283ab6609601bcef407e52cc9a7a6ee8a4d71741fdc15d"
     },
     "tests/test_connection_controller.py": {
-      "size": 32787,
-      "sha256": "db54ce04cbf424e737ad4e5a1a584c9441796c4fcd7dd1895e5e092b76e7eb1d"
+      "size": 59664,
+      "sha256": "59273d99b26ea3e701c939550deec55aab4d53a7759ddd0e2d0ae57bd625aaf3"
     },
     "tests/test_launcher.py": {
       "size": 981,
@@ -262,8 +262,8 @@
       "sha256": "102573cf04f480f42e9f3a46a415814fed889f216e2c9f54d79236e55ccb1db2"
     },
     "tests/test_openvpn_and_egress.py": {
-      "size": 8426,
-      "sha256": "3b3d21eab363732aabf3c0ee867994d974bf72dc98db90297108aa4cd8805764"
+      "size": 20735,
+      "sha256": "5cd08821a7ddfab17c0ed9a23264423984370a36d5bce8002ff85a63117f1e1e"
     },
     "tests/test_preferences.py": {
       "size": 3739,
@@ -278,12 +278,12 @@
       "sha256": "d8af5c3ee9ab060aa6e4a01a63d9a9c9fa190bbef0c2e8644f6730bb31d4a0f9"
     },
     "tests/test_unit_adapter.py": {
-      "size": 4651,
-      "sha256": "4677c4a1dab63dfc3da28d2b6b3eb62c63a7f188863555f43236d8727595c570"
+      "size": 15030,
+      "sha256": "e284617f8318f78fb58378ba3631fd68e8d7180583adb531af49c1bf5eb02fe4"
     },
     "tests/test_unit_routing.py": {
-      "size": 4783,
-      "sha256": "a71af811a5dc2dfe4c8cb9be85a71cbca9d00c7ede744ed6a6a8cf5c13a980ab"
+      "size": 27246,
+      "sha256": "241a2c2ec20186efe39cad0764f1adfcd2f860f9ddde79a1de2f9102b4aec6e6"
     },
     "tests/test_unit_vpn.py": {
       "size": 1089,
@@ -314,16 +314,16 @@
       "sha256": "448364a8136b18704b68cbad21fae4bc3f65c7b2e6fcedbf5841481e846b0516"
     },
     "tests/test_web_backend_api.py": {
-      "size": 44914,
-      "sha256": "3a37c9eab5632dd6f6758b0468c83ec1179e84ef695fadbdd6ce024beba8b037"
+      "size": 51323,
+      "sha256": "bf5f7737c2505b8657b700068ce3a10f7aa0e9ac7dc30993e48044af9d48f1eb"
     },
     "tools/__init__.py": {
       "size": 36,
       "sha256": "208f0f7036439c83b2d791d5fd42c8dbbd69c64fd10c2fbbd4429b467c4a7b19"
     },
     "tools/build_manifest.py": {
-      "size": 2988,
-      "sha256": "657ebd53077a8eb4cfc92fc24c2e262f1b44288238a86d39f30eafde35d0ec48"
+      "size": 3818,
+      "sha256": "5fcec0851c5d82ea76c3752ec38a976e790967d1eb78831470e19d8e214cf0e1"
     },
     "web/__init__.py": {
       "size": 14,
@@ -334,20 +334,20 @@
       "sha256": "fb5d5f6f10d3a7fa08aaf309e8d1d07d107a535cadc76a352409578ed42b947c"
     },
     "web/backend/api.py": {
-      "size": 8458,
-      "sha256": "6f44e1a62de3c2557899b9af3d33d7e6f8d9e1bf7af4d58acdf36bb961f50eca"
+      "size": 8619,
+      "sha256": "19e510c19e1b2a0afabb1771d35ee65a58f440b35822694517b1a3e31e78c9c5"
     },
     "web/backend/controller.py": {
-      "size": 22379,
-      "sha256": "d818ab8da7a39b13078aed62d7042a2245c7d10cc12e65d3de31531e046db141"
+      "size": 30467,
+      "sha256": "4725de4e0628c94b14907d53780e7a4d074e967063ac1795bf0359f72234bd11"
     },
     "web/backend/server.py": {
       "size": 1123,
       "sha256": "0bf23d7245f4135f486aaa4ea57e73fa47774c291d7dce419914ed40cb032b7f"
     },
     "web/frontend/app.js": {
-      "size": 22017,
-      "sha256": "a30c2ff755ad0bd4019fd571297dc3e6ba79e4bead2568464f10eed6951178b2"
+      "size": 23229,
+      "sha256": "0a39a8a0693839b09a18f614a031392cdbb9131ffbc0ff17630fb7e193302dee"
     },
     "web/frontend/assets/tr-sky-bg.jpg": {
       "size": 549212,

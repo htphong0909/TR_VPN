@@ -204,15 +204,18 @@ def window_minimize():
 
 @router.get("/logs/stream")
 async def stream_logs():
-    q: asyncio.Queue = asyncio.Queue()
+    q: asyncio.Queue = asyncio.Queue(maxsize=500)
     controller.subscribe_logs(q)
 
     async def event_generator():
         try:
             yield "data: [Hệ thống] Kết nối luồng log thời gian thực thành công.\n\n"
             while True:
-                msg = await q.get()
-                yield f"data: {msg}\n\n"
+                try:
+                    msg = await asyncio.wait_for(q.get(), timeout=20.0)
+                    yield f"data: {msg}\n\n"
+                except asyncio.TimeoutError:
+                    yield ": keepalive\n\n"
         except asyncio.CancelledError:
             pass
         finally:

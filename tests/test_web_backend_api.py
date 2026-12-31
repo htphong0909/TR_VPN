@@ -1101,5 +1101,188 @@ console.log(JSON.stringify({
         self.assertEqual(out["telConnected"], "connected")
         self.assertEqual(out["telDisconnected"], "idle")
 
+    def test_stream_logs_uses_bounded_queue_and_emits_keepalive_on_timeout(self):
+        import asyncio
+        from unittest.mock import patch
+        from web.backend import api as web_api
+
+        captured_queues = []
+        orig_subscribe = web_api.controller.subscribe_logs
+
+        def spy_subscribe(q):
+            captured_queues.append(q)
+            orig_subscribe(q)
+
+        orig_wait_for = asyncio.wait_for
+
+        async def run_check():
+            async def fake_wait_for(coro, timeout):
+                self.assertEqual(timeout, 20.0)
+                coro.close()
+                raise asyncio.TimeoutError()
+
+            with patch.object(web_api.controller, "subscribe_logs", side_effect=spy_subscribe), \
+                 patch("web.backend.api.asyncio.wait_for", side_effect=fake_wait_for):
+                resp = await web_api.stream_logs()
+                gen = resp.body_iterator
+                first = await orig_wait_for(gen.__anext__(), timeout=2.0)
+                keepalive = await orig_wait_for(gen.__anext__(), timeout=2.0)
+                await gen.aclose()
+                return first, keepalive
+
+        first, keepalive = asyncio.run(run_check())
+        self.assertEqual(len(captured_queues), 1)
+        self.assertEqual(captured_queues[0].maxsize, 500)
+        self.assertIn("Kết nối luồng log", first)
+        self.assertEqual(keepalive, ": keepalive\n\n")
+        self.assertNotIn(captured_queues[0], web_api.controller._log_subscribers)
+
+    def test_frontend_log_stream_reconnect_cap_and_status_poll_guard(self):
+        import json
+        import shutil
+        import subprocess
+
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is not available")
+
+        app_js = self.client.get("/app.js").text
+        driver = r"""
+const vm = require("vm");
+const appCode = process.argv[1];
+function makeNode(tag) {
+    return {
+        tag,
+        style: {},
+        _text: "",
+        children: [],
+        scrollTop: 0,
+        scrollHeight: 99,
+        get childElementCount() { return this.children.length; },
+        get firstElementChild() { return this.children[0] || null; },
+        get textContent() { return this._text + this.children.map(c => c.textContent).join(""); },
+        set textContent(v) { this._text = String(v); this.children = []; },
+        appendChild(c) { this.children.push(c); },
+        removeChild(c) {
+            const idx = this.children.indexOf(c);
+            if (idx >= 0) this.children.splice(idx, 1);
+        },
+    };
+}
+const consoleOutput = makeNode("div");
+const liveLogTicker = makeNode("span");
+const elements = { consoleOutput, liveLogTicker };
+const sources = [];
+const scheduledTimeouts = [];
+let nextTimeoutId = 1;
+let clearedTimeoutIds = [];
+let statusIntervalFn = null;
+let statusFetchCalls = 0;
+let resolveFirstStatus = null;
+
+function FakeEventSource(url) {
+    this.url = url;
+    this.closed = false;
+    this.close = () => { this.closed = true; };
+    sources.push(this);
+}
+
+const sandbox = {
+    console,
+    setTimeout: (fn, ms) => {
+        const id = nextTimeoutId++;
+        scheduledTimeouts.push({ id, fn, ms, cleared: false });
+        return id;
+    },
+    clearTimeout: (id) => {
+        clearedTimeoutIds.push(id);
+        const found = scheduledTimeouts.find(t => t.id === id);
+        if (found) found.cleared = true;
+    },
+    setInterval: (fn) => { statusIntervalFn = fn; return 1; },
+    alert: () => {},
+    EventSource: FakeEventSource,
+    document: {
+        addEventListener: () => {},
+        getElementById: (id) => elements[id] || null,
+        createElement: makeNode,
+        querySelector: () => null,
+        querySelectorAll: () => [],
+    },
+    fetch: () => {
+        statusFetchCalls += 1;
+        if (statusFetchCalls === 1) {
+            return new Promise((resolve) => {
+                resolveFirstStatus = () => resolve({ ok: false });
+            });
+        }
+        return Promise.resolve({ ok: false });
+    },
+};
+vm.createContext(sandbox);
+vm.runInContext(appCode, sandbox);
+
+(async () => {
+    sandbox.initLogStream();
+    sandbox.initLogStream();
+    const firstClosedOnManualReconnect = sources[0].closed;
+
+    // Trigger double onerror on active source: must close it and schedule only 1 reconnect timer
+    sources[1].onerror();
+    const closedOnError = sources[1].closed;
+    sources[1].onerror();
+    const timersAfterDoubleError = scheduledTimeouts.filter(t => !t.cleared).length;
+    const delayMs = scheduledTimeouts[scheduledTimeouts.length - 1].ms;
+
+    // Execute reconnect timer
+    const timerFn = scheduledTimeouts[scheduledTimeouts.length - 1].fn;
+    timerFn();
+    const sourceCountAfterTimer = sources.length;
+
+    // Emit 510 log lines -> capped at 500, oldest removed
+    for (let i = 1; i <= 510; i++) {
+        sources[2].onmessage({ data: `line-${i}` });
+    }
+    const lineCount = consoleOutput.childElementCount;
+    const firstLine = consoleOutput.firstElementChild.textContent;
+    const lastLine = consoleOutput.children[consoleOutput.children.length - 1].textContent;
+
+    // Status poll overlap guard
+    sandbox.startStatusPolling();
+    const p1 = statusIntervalFn();
+    const p2 = statusIntervalFn();
+    const callsWhileInFlight = statusFetchCalls;
+    resolveFirstStatus();
+    await Promise.all([p1, p2]);
+    await statusIntervalFn();
+    const callsAfterFinish = statusFetchCalls;
+
+    console.log(JSON.stringify({
+        firstClosedOnManualReconnect,
+        closedOnError,
+        timersAfterDoubleError,
+        delayMs,
+        sourceCountAfterTimer,
+        lineCount,
+        firstLine,
+        lastLine,
+        callsWhileInFlight,
+        callsAfterFinish,
+    }));
+})();
+"""
+        proc = subprocess.run([node, "-e", driver, app_js], capture_output=True, text=True, check=True, timeout=10)
+        out = json.loads(proc.stdout.strip())
+        self.assertTrue(out["firstClosedOnManualReconnect"])
+        self.assertTrue(out["closedOnError"])
+        self.assertEqual(out["timersAfterDoubleError"], 1)
+        self.assertEqual(out["delayMs"], 3000)
+        self.assertEqual(out["sourceCountAfterTimer"], 3)
+        self.assertEqual(out["lineCount"], 500)
+        self.assertEqual(out["firstLine"], "line-11")
+        self.assertEqual(out["lastLine"], "line-510")
+        self.assertEqual(out["callsWhileInFlight"], 1)
+        self.assertEqual(out["callsAfterFinish"], 2)
+
 if __name__ == "__main__":
     unittest.main()

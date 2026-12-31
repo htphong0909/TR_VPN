@@ -52,6 +52,22 @@ class TestBuildManifest(unittest.TestCase):
         report = verify_manifest_integrity(self.base_dir, loaded, repair_3proxy=False)
         self.assertTrue(report.ok)
 
+    def test_build_manifest_in_git_repo_excludes_untracked_files(self):
+        import subprocess
+
+        self._touch("main_app.py", b"print('hi')\n")
+        self._touch("requirements.txt", b"fastapi>=0.115.0\n")
+        self._touch("AUTO_VPN.rar", b"local archive")
+        self._touch("giao_dien_TR/shot.png", b"pngdata")
+
+        subprocess.run(["git", "-C", self.base_dir, "init"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", self.base_dir, "add", "main_app.py", "requirements.txt"], check=True, capture_output=True)
+
+        manifest = build_manifest(self.base_dir, repo="htphong0909/TR_VPN", branch="main", version="3.1.0")
+        self.assertEqual(sorted(manifest["files"].keys()), ["main_app.py", "requirements.txt"])
+        self.assertNotIn("AUTO_VPN.rar", manifest["files"])
+        self.assertNotIn("giao_dien_TR/shot.png", manifest["files"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,6 +1,7 @@
 import argparse
 import json
 import os
+import subprocess
 import sys
 from typing import Any, Optional
 
@@ -21,6 +22,27 @@ _PRUNE_DIRS = {".git", "runtime", "__pycache__", ".update_staging", ".update_bac
 
 
 def iter_manifest_files(base_dir: str) -> list[str]:
+    if os.path.exists(os.path.join(base_dir, ".git")):
+        try:
+            proc = subprocess.run(
+                ["git", "-C", base_dir, "ls-files", "-z"],
+                capture_output=True,
+                check=True,
+            )
+            tracked: list[str] = []
+            for raw in proc.stdout.decode("utf-8", errors="surrogateescape").split("\0"):
+                if not raw:
+                    continue
+                rel = normalize_rel_path(raw)
+                if not rel or rel == MANIFEST_FILENAME or is_repo_ignored_path(rel):
+                    continue
+                full = os.path.join(base_dir, *rel.split("/"))
+                if os.path.isfile(full):
+                    tracked.append(rel)
+            return sorted(set(tracked))
+        except Exception:
+            pass
+
     result: list[str] = []
     for root, dirs, files in os.walk(base_dir):
         dirs[:] = sorted(d for d in dirs if d not in _PRUNE_DIRS)

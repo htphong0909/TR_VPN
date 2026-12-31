@@ -31,6 +31,18 @@ def emergency_cleanup():
         clean_old_profiles(lambda m: None)
     except Exception:
         pass
+    try:
+        from core.vpn.adapter import cleanup_stale_vpn_routes
+
+        cleanup_stale_vpn_routes("AutoKoreaVPN", log_cb=lambda m: None)
+    except Exception:
+        pass
+    try:
+        from core.vpn.adapter import flush_dns_cache
+
+        flush_dns_cache()
+    except Exception:
+        pass
 
 
 def check_single_instance():
